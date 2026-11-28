@@ -176,7 +176,8 @@ var mqm = {
         var dot = !d.enabled ? '' : d.status === 'online' ? 'on' : d.status === 'offline' ? 'off' : '';
         var label = !d.enabled ? 'disabled' : d.status;
         h += '<tr><td><b>' + mqm.esc(d.username) + '</b><div class="muted">' + mqm.esc(d.description) + '</div></td>' +
-          '<td><span class="dot ' + dot + '"></span>' + mqm.esc(label) + (d.alerted ? ' <span class="bad" title="Alert sent">⚠</span>' : '') + '</td>' +
+          '<td><span class="dot ' + dot + '"></span>' + mqm.esc(label) + (d.alerted ? ' <span class="bad" title="Alert sent">⚠</span>' : '') +
+          (d.needs_password_reset ? '<div class="bad">Password reset required (created with 0.2.0/0.2.1)</div>' : '') + '</td>' +
           '<td>' + mqm.ago(d.last_seen, r.now) + '</td><td>' + mqm.esc(d.last_ip) + '</td>' +
           '<td>' + d.topics.map(function (t) { return '<div><code>' + mqm.esc(t.access) + '</code> ' + mqm.esc(t.topic) + '</div>'; }).join('') + '</td>' +
           '<td style="text-align:right;white-space:nowrap">' +

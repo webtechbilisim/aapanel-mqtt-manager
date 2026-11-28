@@ -179,13 +179,15 @@ def ensure_internal_credentials(cfg):
     if not cfg.get('monitor_password'):
         cfg['monitor_password'] = random_password(32)
         changed = True
-    if not cfg.get('monitor_pw_hash') or not verify_password(cfg['monitor_password'], cfg['monitor_pw_hash']):
+    if not hash_ok_for_mosquitto(cfg.get('monitor_pw_hash')) or \
+            not verify_password(cfg['monitor_password'], cfg['monitor_pw_hash']):
         cfg['monitor_pw_hash'] = hash_password(cfg['monitor_password'])
         changed = True
     if not cfg.get('viewer_password'):
         cfg['viewer_password'] = random_password(32)
         changed = True
-    if not cfg.get('viewer_pw_hash') or not verify_password(cfg['viewer_password'], cfg['viewer_pw_hash']):
+    if not hash_ok_for_mosquitto(cfg.get('viewer_pw_hash')) or \
+            not verify_password(cfg['viewer_password'], cfg['viewer_pw_hash']):
         cfg['viewer_pw_hash'] = hash_password(cfg['viewer_password'])
         changed = True
     if not cfg.get('auth_token'):
@@ -405,15 +407,27 @@ def add_event(conn, kind, username='', detail=''):
 # --------------------------------------------------------------------------
 # One format for both brokers: Mosquitto 2.x `$7$` (PBKDF2-HMAC-SHA512).
 # Mosquitto reads it from password_file; for EMQX the monitor's HTTP auth
-# endpoint verifies it. The salt is printable ASCII so the hash can also be
-# exported to other systems that take the salt as a string.
+# endpoint verifies it.
+# Mosquitto only accepts a salt of exactly 12 bytes and drops the entry
+# otherwise ("Unable to decode password salt"). The salt is printable ASCII so
+# the hash can also be exported to systems that take the salt as a string.
 PBKDF2_ITERATIONS = 1000
+SALT_BYTES = 12
 
 
 def hash_password(password, iterations=PBKDF2_ITERATIONS, salt=None):
-    salt = salt if salt is not None else random_password(16).encode('ascii')
+    salt = salt if salt is not None else random_password(SALT_BYTES).encode('ascii')
     dk = hashlib.pbkdf2_hmac('sha512', password.encode('utf-8'), salt, iterations)
     return '$7$%d$%s$%s' % (iterations, base64.b64encode(salt).decode(), base64.b64encode(dk).decode())
+
+
+def hash_ok_for_mosquitto(pw_hash):
+    """True if Mosquitto can load this hash ($7$ with a 12-byte salt)."""
+    try:
+        parts = pw_hash.split('$')
+        return len(parts) == 5 and parts[1] == '7' and len(base64.b64decode(parts[3])) == SALT_BYTES
+    except (ValueError, TypeError, AttributeError):
+        return False
 
 
 def verify_password(password, pw_hash):

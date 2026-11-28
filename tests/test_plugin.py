@@ -57,6 +57,9 @@ class PluginTests(unittest.TestCase):
 
         dev = self.p.list_devices(Get())['data'][0]
         self.assertNotIn('pw_hash', dev)
+        self.assertFalse(dev['needs_password_reset'])
+        passwd_line = [l for l in core.read_text(core.PASSWD_FILE).splitlines() if l.startswith('greenhouse-01:')][0]
+        self.assertTrue(core.hash_ok_for_mosquitto(passwd_line.split(':', 1)[1]))
         r = self.p.update_device(Get(id=dev['id'], description='x',
                                      topics='[{"topic":"cmd/#","access":"read"}]'))
         self.assertTrue(r['status'], r)
