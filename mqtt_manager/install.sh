@@ -23,6 +23,7 @@ progress() { echo "$1"; echo "$1" > /tmp/panelShell.pl 2>/dev/null; }
 install_mosquitto() {
     if command -v mosquitto >/dev/null 2>&1; then
         echo "Mosquitto already installed: $(mosquitto -h 2>&1 | head -n1)"
+        mosquitto -h 2>&1 | head -n1 | grep -q "version 1\." && { echo "Mosquitto 2.x is required (found 1.x)."; return 1; }
         return 0
     fi
     mkdir -p $data_path
@@ -48,8 +49,8 @@ Install() {
     progress "Installing Mosquitto..."
     install_mosquitto || { echo "Mosquitto installation failed"; exit 1; }
 
-    progress "Installing paho-mqtt into the panel Python..."
-    $panel_pip install -q "paho-mqtt>=1.6,<3" || { echo "pip install paho-mqtt failed"; exit 1; }
+    progress "Installing paho-mqtt and PyMySQL into the panel Python..."
+    $panel_pip install -q "paho-mqtt>=1.6,<3" "PyMySQL>=1.0" || { echo "pip install failed"; exit 1; }
 
     progress "Preparing data directory..."
     mkdir -p $data_path/certs $data_path/logs $data_path/data
@@ -57,15 +58,18 @@ Install() {
     id mosquitto >/dev/null 2>&1 && chown -R mosquitto:mosquitto $data_path/logs $data_path/data
 
     progress "Writing broker configuration..."
+    # keep the broker the user chose before a reinstall (data survives uninstall)
+    if [ "$($panel_python $install_path/mqtt_manager_main.py broker 2>/dev/null)" = "emqx" ] && command -v emqx >/dev/null 2>&1; then
+        systemctl stop mosquitto >/dev/null 2>&1; systemctl disable mosquitto >/dev/null 2>&1
+    fi
     $panel_python $install_path/mqtt_manager_main.py init || { echo "Broker configuration failed, see $data_path/logs/mosquitto.log"; exit 1; }
-    systemctl enable mosquitto >/dev/null 2>&1
+    systemctl enable "$($panel_python $install_path/mqtt_manager_main.py broker)" >/dev/null 2>&1
 
     progress "Installing monitor service..."
     cat > /etc/systemd/system/$service_name.service <<EOF
 [Unit]
 Description=aaPanel MQTT Manager monitor
-After=network.target mosquitto.service
-Wants=mosquitto.service
+After=network.target mosquitto.service emqx.service
 
 [Service]
 Type=simple
@@ -99,6 +103,10 @@ Uninstall() {
         systemctl disable mosquitto >/dev/null 2>&1
     else
         systemctl restart mosquitto >/dev/null 2>&1
+    fi
+    if [ -f $data_path/.emqx_installed_by_plugin ]; then
+        systemctl stop emqx >/dev/null 2>&1
+        systemctl disable emqx >/dev/null 2>&1
     fi
 
     # device data is kept so a reinstall restores all devices

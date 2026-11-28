@@ -28,10 +28,12 @@ class MonitorTests(unittest.TestCase):
         conn.execute("INSERT INTO devices(username, pw_hash, topics, created_at) VALUES ('dev1','h','[]',0)")
         conn.commit()
         conn.close()
-        self.m = monitor.Monitor()
+        self.m = monitor.Monitor(start_workers=False)
         self.m.cfg['offline_minutes'] = 10
         self.sent = []
         monitor.notifier.notify = lambda cfg, title, body, extra=None: self.sent.append(title) or []
+        self.m.conn.execute('DELETE FROM rules')
+        self.m.conn.commit()
 
     def dev(self):
         return dict(self.m.conn.execute("SELECT * FROM devices WHERE username='dev1'").fetchone())
@@ -85,6 +87,42 @@ class MonitorTests(unittest.TestCase):
         self.assertEqual(self.dev()['status'], 'offline')
         rows = self.m.conn.execute('SELECT topic FROM messages').fetchall()
         self.assertIn('devices/dev1/status', [r[0] for r in rows])
+
+    def test_emqx_events_update_status(self):
+        t = core.now()
+        self.m.broker = 'emqx'
+        self.m._on_sys('$SYS/brokers/emqx@127.0.0.1/clients/c9/connected',
+                       ('{"clientid":"c9","username":"dev1","ipaddress":"5.5.5.5","ts":%d}' % (t * 1000)).encode())
+        self.m.flush()
+        self.assertEqual((self.dev()['status'], self.dev()['last_ip']), ('online', '5.5.5.5'))
+        self.m._on_sys('$SYS/brokers/emqx@127.0.0.1/clients/c9/disconnected',
+                       ('{"clientid":"c9","username":"dev1","ts":%d}' % (t * 1000)).encode())
+        self.m.flush()
+        self.assertEqual(self.dev()['status'], 'offline')
+
+    def test_rules_reload_and_republish(self):
+        import json
+        published = []
+        self.m.engine.publish = lambda topic, payload, qos=0, retain=False: published.append((topic, payload))
+        self.m.conn.execute(
+            'INSERT INTO rules(name, enabled, topic, conditions, actions, created_at, updated_at) VALUES (?,?,?,?,?,?,?)',
+            ('r', 1, 'devices/+/t', json.dumps([{'path': 'v', 'op': '>=', 'value': '5'}]),
+             json.dumps([{'type': 'republish', 'topic': 'out/{device}', 'payload': '{json.v}', 'qos': 0,
+                          'retain': False}]), 1, 1))
+        self.m.conn.commit()
+        self.m.reload_rules_if_changed()
+
+        class M(object):
+            qos, retain, topic = 0, False, 'devices/dev1/t'
+
+            def __init__(self, payload):
+                self.payload = payload
+        self.m.on_message(None, None, M(b'{"v": 7}'))
+        self.m.on_message(None, None, M(b'{"v": 1}'))
+        self.assertEqual(published, [('out/dev1', b'7')])
+        self.m.write_rule_stats()
+        stats = json.loads(self.m.conn.execute('SELECT stats FROM rules').fetchone()[0])
+        self.assertEqual(stats['matched'], 1)
 
 
 if __name__ == '__main__':

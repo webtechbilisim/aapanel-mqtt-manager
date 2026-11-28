@@ -1,9 +1,9 @@
 <style>
 .mqm { font-size: 12px; color: #444; }
 .mqm .bt-w-menu p { cursor: pointer; }
-.mqm .mqm-con { height: 560px; overflow: auto; padding: 15px; }
+.mqm .mqm-con { height: 580px; overflow: auto; padding: 15px; }
 .mqm .cards { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 15px; }
-.mqm .card { flex: 1 1 140px; border: 1px solid #e6e6e6; border-radius: 4px; padding: 10px 12px; background: #fafafa; }
+.mqm .card { flex: 1 1 130px; border: 1px solid #e6e6e6; border-radius: 4px; padding: 10px 12px; background: #fafafa; }
 .mqm .card .k { color: #888; }
 .mqm .card .v { font-size: 20px; font-weight: 600; margin-top: 4px; color: #333; }
 .mqm .ok { color: #20a53a; } .mqm .bad { color: #ef0808; } .mqm .muted { color: #999; }
@@ -17,20 +17,29 @@
 .mqm pre { padding: 8px; white-space: pre-wrap; word-break: break-all; margin: 6px 0; }
 .mqm .row { margin-bottom: 10px; display: flex; align-items: center; }
 .mqm .row > label { width: 140px; text-align: right; padding-right: 10px; color: #666; flex: none; }
-.mqm .row input[type=text], .mqm .row input[type=number], .mqm .row select, .mqm .row textarea { width: 300px; }
-.mqm .topic-layout { display: flex; gap: 10px; height: 330px; }
+.mqm .row input[type=text], .mqm .row input[type=number], .mqm .row input[type=password], .mqm .row select, .mqm .row textarea { width: 300px; }
+.mqm .topic-layout { display: flex; gap: 10px; height: 340px; }
 .mqm .tree { width: 40%; border: 1px solid #e6e6e6; overflow: auto; padding: 6px; }
 .mqm .tree ul { list-style: none; padding-left: 14px; margin: 0; }
 .mqm .tree > ul { padding-left: 0; }
 .mqm .tree li > span { cursor: pointer; padding: 1px 3px; border-radius: 2px; display: inline-block; }
-.mqm .tree li > span:hover, .mqm .tree li > span.sel { background: #e8f5ea; }
+.mqm .tree li > span:hover { background: #e8f5ea; }
 .mqm .tree .val { color: #888; margin-left: 6px; max-width: 160px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; vertical-align: bottom; }
 .mqm .msgs { flex: 1; border: 1px solid #e6e6e6; overflow: auto; font-family: Consolas, Menlo, monospace; }
 .mqm .msgs div { padding: 3px 6px; border-bottom: 1px solid #f2f2f2; word-break: break-all; }
 .mqm .msgs .t { color: #20a53a; } .mqm .msgs .ts { color: #aaa; margin-right: 6px; }
 .mqm .pub { margin-top: 10px; display: flex; gap: 6px; align-items: center; }
 .mqm .pub input[type=text] { height: 30px; }
-.mqm .logbox { height: 470px; background: #333; color: #ddd; padding: 8px; overflow: auto; font-family: Consolas, Menlo, monospace; white-space: pre-wrap; word-break: break-all; }
+.mqm .logbox { height: 480px; background: #333; color: #ddd; padding: 8px; overflow: auto; font-family: Consolas, Menlo, monospace; white-space: pre-wrap; word-break: break-all; }
+.mqm .seg a { display: inline-block; padding: 3px 10px; border: 1px solid #ddd; cursor: pointer; margin-right: -1px; }
+.mqm .seg a.on { background: #20a53a; color: #fff; border-color: #20a53a; }
+.mqm .badge { display: inline-block; padding: 0 6px; border-radius: 3px; background: #eee; margin: 1px 3px 1px 0; font-size: 11px; }
+.mqm-rule { padding: 15px 20px; }
+.mqm-rule .act { border: 1px solid #e6e6e6; border-radius: 4px; padding: 10px; margin-bottom: 8px; background: #fcfcfc; }
+.mqm-rule .act .hd { font-weight: 600; margin-bottom: 8px; }
+.mqm-rule .act .hd a { float: right; font-weight: normal; }
+.mqm-rule .row > label { width: 120px; }
+.mqm-rule textarea { font-family: Consolas, Menlo, monospace; }
 .mqm-cred table td { padding: 5px 8px; vertical-align: top; }
 .mqm-cred td:first-child { color: #888; width: 110px; text-align: right; }
 .mqm-cred code { background: #f5f5f5; padding: 2px 5px; font-family: Consolas, Menlo, monospace; word-break: break-all; }
@@ -42,7 +51,10 @@
       <p class="bgw" data-tab="overview">Overview</p>
       <p data-tab="devices">Devices</p>
       <p data-tab="topics">Live topics</p>
+      <p data-tab="rules">Rules</p>
+      <p data-tab="database">Database</p>
       <p data-tab="secure">TLS &amp; WSS</p>
+      <p data-tab="broker">Broker</p>
       <p data-tab="alerts">Alerts &amp; settings</p>
       <p data-tab="logs">Logs</p>
     </div>
@@ -56,7 +68,11 @@ var mqm = {
   timer: null,
   lastMsgId: 0,
   topicPrefix: '',
-  settings: null,
+  viewMode: 'poll',
+  mq: null,          // MQTT.js client (direct mode)
+  live: {},          // direct mode: topic -> {payload, ts}
+  MQTTJS: 'https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js',
+  QRJS: 'https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js',
 
   // ---------------------------------------------------------------- helpers
   esc: function (s) {
@@ -68,13 +84,13 @@ var mqm = {
     var idx = loading ? layer.msg(loading, { icon: 16, time: 0, shade: 0.3 }) : null;
     $.ajax({
       type: 'POST', url: '/plugin?action=a&name=' + mqm.plugin + '&s=' + fn,
-      data: args || {}, dataType: 'json', timeout: 120000,
+      data: args || {}, dataType: 'json', timeout: 180000,
       success: function (res) { if (idx !== null) layer.close(idx); cb && cb(res); },
       error: function (xhr) { if (idx !== null) layer.close(idx); layer.msg('Request failed: ' + (xhr.statusText || 'error'), { icon: 2 }); }
     });
   },
   result: function (res, after) {
-    layer.msg(res.msg, { icon: res.status ? 1 : 2, time: res.status ? 2000 : 6000 });
+    layer.msg(res.msg, { icon: res.status ? 1 : 2, time: res.status ? 2500 : 7000 });
     if (res.status && after) after();
   },
   ago: function (ts, now) {
@@ -94,7 +110,7 @@ var mqm = {
   every: function (ms, fn) {
     mqm.stopTimer();
     mqm.timer = setInterval(function () {
-      if (!$('#mqm-con').length) { mqm.stopTimer(); return; }   // panel window closed
+      if (!$('#mqm-con').length) { mqm.stopTimer(); mqm.closeDirect(); return; }   // panel window closed
       fn();
     }, ms);
   },
@@ -103,24 +119,28 @@ var mqm = {
     try { document.execCommand('copy'); layer.msg('Copied', { icon: 1, time: 1000 }); } catch (e) {}
     t.remove();
   },
+  loadScript: function (url, test, done, fail) {
+    if (test()) return done();
+    $.ajax({ url: url, dataType: 'script', cache: true, timeout: 10000 }).done(done).fail(fail);
+  },
 
   // ---------------------------------------------------------------- overview
   overview: function () {
     mqm.call('get_overview', {}, function (r) {
       var st = (r.stats && r.stats.sys) || {};
-      var limit = r.device_limit ? ' / ' + r.device_limit : '';
+      var bname = r.broker === 'emqx' ? 'EMQX' : 'Mosquitto';
       var h = '<div class="cards">' +
-        '<div class="card"><div class="k">Broker</div><div class="v ' + (r.broker_running ? 'ok' : 'bad') + '">' + (r.broker_running ? 'Running' : 'Stopped') + '</div></div>' +
+        '<div class="card"><div class="k">Broker (' + bname + ')</div><div class="v ' + (r.broker_running ? 'ok' : 'bad') + '">' + (r.broker_running ? 'Running' : 'Stopped') + '</div></div>' +
         '<div class="card"><div class="k">Monitor service</div><div class="v ' + (r.monitor_running ? 'ok' : 'bad') + '">' + (r.monitor_running ? 'Running' : 'Stopped') + '</div></div>' +
         '<div class="card"><div class="k">Devices online</div><div class="v">' + r.devices_online + ' / ' + r.devices_total + '</div></div>' +
         '<div class="card"><div class="k">Clients connected</div><div class="v">' + mqm.esc(st['clients/connected'] || 0) + '</div></div>' +
-        '<div class="card"><div class="k">Msg in / min</div><div class="v">' + mqm.esc(Math.round(parseFloat(st['load/messages/received/1min'] || 0))) + '</div></div>' +
+        '<div class="card"><div class="k">Active rules</div><div class="v">' + r.rules_active + '</div></div>' +
         '</div>';
       h += '<div>' +
-        '<button class="btn btn-success btn-sm" onclick="mqm.svc(\'mosquitto\',\'restart\')">Restart broker</button> ' +
-        '<button class="btn btn-default btn-sm" onclick="mqm.svc(\'mosquitto\',\'stop\')">Stop broker</button> ' +
+        '<button class="btn btn-success btn-sm" onclick="mqm.svc(\'' + r.broker + '\',\'restart\')">Restart broker</button> ' +
+        '<button class="btn btn-default btn-sm" onclick="mqm.svc(\'' + r.broker + '\',\'stop\')">Stop broker</button> ' +
         '<button class="btn btn-default btn-sm" onclick="mqm.svc(\'aapanel-mqtt-monitor\',\'restart\')">Restart monitor</button>' +
-        '<span class="muted" style="margin-left:10px">' + mqm.esc(r.version) + (st.uptime ? ' · uptime ' + mqm.esc(st.uptime) : '') + '</span></div>';
+        '<span class="muted" style="margin-left:10px">' + mqm.esc(r.version) + (st.uptime ? ' · uptime ' + mqm.esc(st.uptime) : '') + ' · plugin v' + mqm.esc(r.plugin_version) + '</span></div>';
       h += '<h3>Connection endpoints</h3>';
       if (r.endpoints.length) {
         h += r.endpoints.map(function (e) { return '<pre>' + mqm.esc(e) + '</pre>'; }).join('');
@@ -128,6 +148,7 @@ var mqm = {
         h += '<div class="tip warn">No external endpoint is enabled. Devices cannot connect from outside yet. Go to <b>TLS &amp; WSS</b> and enable <code>mqtts://</code> with one of your site certificates.</div>';
       }
       if (r.plain_public) h += '<div class="tip warn">Plain MQTT (port 1883) is open to the internet. Credentials travel unencrypted.</div>';
+      if (r.broker === 'emqx' && !r.monitor_running) h += '<div class="tip warn">With EMQX, device logins are checked by the monitor service. Start it, or no device can connect.</div>';
       h += '<h3>Recent events</h3>';
       if (!r.events.length) h += '<div class="muted">No events yet.</div>';
       else {
@@ -137,7 +158,6 @@ var mqm = {
         });
         h += '</tbody></table>';
       }
-      h += '<div class="muted" style="margin-top:6px">Devices: ' + r.devices_total + limit + (r.device_limit ? ' (free edition)' : '') + '</div>';
       mqm.con(h);
     });
   },
@@ -149,8 +169,7 @@ var mqm = {
   devices: function () {
     mqm.call('list_devices', {}, function (r) {
       var h = '<div style="margin-bottom:10px"><button class="btn btn-success btn-sm" onclick="mqm.deviceForm()">Add device</button>' +
-        '<span class="muted" style="margin-left:10px">' + r.data.length + (r.limit ? ' / ' + r.limit + ' devices (free edition)' : ' devices') +
-        ' · offline alert after ' + r.offline_minutes + ' min</span></div>';
+        '<span class="muted" style="margin-left:10px">' + r.data.length + ' devices · offline alert after ' + r.offline_minutes + ' min</span></div>';
       h += '<table class="table table-hover"><thead><tr><th>Device</th><th>Status</th><th>Last seen</th><th>IP</th><th>Allowed topics</th><th style="text-align:right">Actions</th></tr></thead><tbody>';
       if (!r.data.length) h += '<tr><td colspan="6" class="muted" style="text-align:center">No devices yet. Click "Add device".</td></tr>';
       r.data.forEach(function (d) {
@@ -167,7 +186,7 @@ var mqm = {
           '<a class="btlink" onclick="mqm.delDev(' + d.id + ',\'' + mqm.esc(d.username) + '\')">Delete</a></td></tr>';
       });
       h += '</tbody></table>';
-      h += '<div class="tip">Convention: each device publishes under <code>devices/&lt;name&gt;/...</code>. Set the Last Will to <code>devices/&lt;name&gt;/status</code> = <code>offline</code> (retained) and publish <code>online</code> after connecting. The monitor also tracks connect/disconnect events from the broker log.</div>';
+      h += '<div class="tip">Convention: each device publishes under <code>devices/&lt;name&gt;/...</code>. Set the Last Will to <code>devices/&lt;name&gt;/status</code> = <code>offline</code> (retained) and publish <code>online</code> after connecting. The monitor also tracks connect/disconnect events from the broker.</div>';
       mqm.con(h);
       mqm._devices = r.data;
     });
@@ -188,7 +207,7 @@ var mqm = {
   },
   deviceForm: function (id) {
     var dev = id ? (mqm._devices || []).filter(function (d) { return d.id === id; })[0] : null;
-    var html = '<div class="bt-form pd20 mqm" style="padding:20px">' +
+    var html = '<div class="mqm" style="padding:20px">' +
       '<div class="row"><label>Device name</label><input type="text" class="bt-input-text" id="mqm-dname" ' + (dev ? 'disabled value="' + mqm.esc(dev.username) + '"' : 'placeholder="e.g. greenhouse-01"') + '></div>' +
       '<div class="row"><label>Description</label><input type="text" class="bt-input-text" id="mqm-ddesc" value="' + mqm.esc(dev ? dev.description : '') + '"></div>' +
       '<div class="row" style="align-items:flex-start"><label>Allowed topics</label><div><textarea class="bt-input-text" id="mqm-dtopics" style="width:300px;height:110px;font-family:Consolas,monospace" placeholder="readwrite devices/greenhouse-01/#">' +
@@ -237,16 +256,10 @@ var mqm = {
       '<button class="btn btn-default btn-sm" id="mqm-copy-json">Copy as JSON</button></div>';
     layer.open({ type: 1, title: 'Device credentials: ' + mqm.esc(c.username), area: '640px', closeBtn: 2, shadeClose: false, content: h });
     $('#mqm-copy-json').click(function () { mqm.copy(cfgJson); });
-    mqm.qr('#mqm-qr', cfgJson);
-  },
-  qr: function (sel, text) {
-    var draw = function () {
-      try { new QRCode($(sel)[0], { text: text, width: 170, height: 170, correctLevel: QRCode.CorrectLevel.M }); }
-      catch (e) { $(sel).html('<span class="muted">QR unavailable</span>'); }
-    };
-    if (window.QRCode) return draw();
-    $.ajax({ url: 'https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js', dataType: 'script', cache: true, timeout: 8000 })
-      .done(draw).fail(function () { $(sel).html('<span class="muted">QR library could not be loaded (offline server?). Use "Copy as JSON".</span>'); });
+    mqm.loadScript(mqm.QRJS, function () { return !!window.QRCode; }, function () {
+      try { new QRCode($('#mqm-qr')[0], { text: cfgJson, width: 170, height: 170, correctLevel: QRCode.CorrectLevel.M }); }
+      catch (e) { $('#mqm-qr').html('<span class="muted">QR unavailable</span>'); }
+    }, function () { $('#mqm-qr').html('<span class="muted">QR library could not be loaded (offline server?). Use "Copy as JSON".</span>'); });
   },
   resetPw: function (id, name) {
     layer.confirm('Generate a new password for <b>' + name + '</b>? The device must be updated with the new password.', { title: 'New password', closeBtn: 2 }, function (i) {
@@ -266,10 +279,11 @@ var mqm = {
 
   // ---------------------------------------------------------------- live topics
   topics: function () {
-    mqm.lastMsgId = 0;
-    var h = '<div style="margin-bottom:8px"><span class="muted">Filter: </span><code id="mqm-prefix">all topics</code> ' +
-      '<a class="btlink" onclick="mqm.setPrefix(\'\')">show all</a> · <a class="btlink" onclick="mqm.clearMsgs()">clear</a>' +
-      '<span class="muted" id="mqm-capture" style="margin-left:10px"></span></div>' +
+    mqm.lastMsgId = 0; mqm.topicPrefix = '';
+    var h = '<div style="margin-bottom:8px;display:flex;align-items:center;gap:12px">' +
+      '<span class="seg"><a data-mode="poll" class="' + (mqm.viewMode === 'poll' ? 'on' : '') + '">Via panel</a><a data-mode="direct" class="' + (mqm.viewMode === 'direct' ? 'on' : '') + '">Direct (MQTT.js / WSS)</a></span>' +
+      '<span><span class="muted">Filter: </span><code id="mqm-prefix">all topics</code> <a class="btlink" onclick="mqm.setPrefix(\'\')">show all</a> · <a class="btlink" onclick="mqm.clearMsgs()">clear</a></span>' +
+      '<span class="muted" id="mqm-vstatus"></span></div>' +
       '<div class="topic-layout"><div class="tree" id="mqm-tree"><span class="muted">Loading...</span></div><div class="msgs" id="mqm-msgs"></div></div>' +
       '<div class="pub"><input type="text" class="bt-input-text" id="mqm-ptopic" placeholder="topic, e.g. devices/greenhouse-01/cmd" style="width:240px">' +
       '<input type="text" class="bt-input-text" id="mqm-ppayload" placeholder="payload" style="flex:1">' +
@@ -277,68 +291,279 @@ var mqm = {
       '<label style="font-weight:normal"><input type="checkbox" id="mqm-pretain"> retain</label>' +
       '<button class="btn btn-success btn-sm" onclick="mqm.publish()">Publish</button></div>';
     mqm.con(h);
+    $('.mqm .seg a').click(function () { mqm.viewMode = $(this).data('mode'); mqm.closeDirect(); mqm.topics(); });
+    if (mqm.viewMode === 'direct') return mqm.startDirect();
     mqm.loadTree(); mqm.loadMsgs();
     mqm._tick = 0;
     mqm.every(2000, function () { mqm.loadMsgs(); if (++mqm._tick % 3 === 0) mqm.loadTree(); });
   },
-  loadTree: function () {
-    mqm.call('get_topics', {}, function (r) {
-      var render = function (nodes) {
-        return '<ul>' + nodes.map(function (n) {
-          var d = n.data;
-          var path = d ? d.topic : null;
-          var s = '<li><span data-topic="' + mqm.esc(path || '') + '" data-name="' + mqm.esc(n.name) + '">' + mqm.esc(n.name || '(empty)') +
-            (n.children.length ? ' <span class="muted">(' + n.children.length + ')</span>' : '') + '</span>' +
-            (d ? '<span class="val" title="' + mqm.esc(d.payload) + '">' + mqm.esc(d.payload) + '</span>' : '');
-          if (n.children.length) s += render(n.children);
-          return s + '</li>';
-        }).join('') + '</ul>';
-      };
-      $('#mqm-tree').html(r.data.length ? render(r.data) : '<span class="muted">No messages captured yet.</span>');
-      $('#mqm-tree li > span[data-name]').click(function () {
-        var parts = [], el = $(this);
-        el.parents('li').each(function () { parts.unshift($(this).children('span[data-name]').attr('data-name')); });
-        mqm.setPrefix(parts.join('/'));
-        $('#mqm-ptopic').val(parts.join('/'));
-      });
+  renderTree: function (nodes) {
+    var render = function (nodes) {
+      return '<ul>' + nodes.map(function (n) {
+        var d = n.data;
+        var s = '<li><span data-name="' + mqm.esc(n.name) + '">' + mqm.esc(n.name || '(empty)') +
+          (n.children.length ? ' <span class="muted">(' + n.children.length + ')</span>' : '') + '</span>' +
+          (d ? '<span class="val" title="' + mqm.esc(d.payload) + '">' + mqm.esc(d.payload) + '</span>' : '');
+        if (n.children.length) s += render(n.children);
+        return s + '</li>';
+      }).join('') + '</ul>';
+    };
+    $('#mqm-tree').html(nodes.length ? render(nodes) : '<span class="muted">No messages yet.</span>');
+    $('#mqm-tree li > span[data-name]').click(function () {
+      var parts = [];
+      $(this).parents('li').each(function () { parts.unshift($(this).children('span[data-name]').attr('data-name')); });
+      mqm.setPrefix(parts.join('/'));
+      $('#mqm-ptopic').val(parts.join('/'));
     });
+  },
+  loadTree: function () {
+    mqm.call('get_topics', {}, function (r) { mqm.renderTree(r.data); });
   },
   setPrefix: function (p) {
     mqm.topicPrefix = p; mqm.lastMsgId = 0;
     $('#mqm-prefix').text(p || 'all topics'); $('#mqm-msgs').empty();
-    mqm.loadMsgs();
+    if (mqm.viewMode === 'poll') mqm.loadMsgs();
+  },
+  msgHtml: function (m) {
+    return '<div><span class="ts">' + mqm.fmtTime(m.ts) + '</span><span class="t">' + mqm.esc(m.topic) + '</span>' +
+      (m.retain ? ' <span class="muted">[retained]</span>' : '') + (m.binary ? ' <span class="muted">[hex]</span>' : '') +
+      '<br>' + mqm.esc(m.payload) + '</div>';
+  },
+  addMsgs: function (html) {
+    var box = $('#mqm-msgs');
+    box.prepend(html);
+    box.children().slice(300).remove();
   },
   loadMsgs: function () {
     var prefix = mqm.topicPrefix;
     mqm.call('get_messages', { after: mqm.lastMsgId, prefix: prefix }, function (r) {
       if (prefix !== mqm.topicPrefix) return;
-      $('#mqm-capture').text(r.capture ? '' : 'Message capture is off (Alerts & settings).');
+      $('#mqm-vstatus').text(r.capture ? '' : 'Message capture is off (Alerts & settings).');
       if (!r.data.length) return;
       mqm.lastMsgId = Math.max(mqm.lastMsgId, r.data[0].id);
-      var html = r.data.map(function (m) {
-        return '<div><span class="ts">' + mqm.fmtTime(m.ts) + '</span><span class="t">' + mqm.esc(m.topic) + '</span>' +
-          (m.retain ? ' <span class="muted">[retained]</span>' : '') + (m.binary ? ' <span class="muted">[hex]</span>' : '') +
-          '<br>' + mqm.esc(m.payload) + '</div>';
-      }).join('');
-      var box = $('#mqm-msgs');
-      box.prepend(html);
-      box.children().slice(300).remove();
+      mqm.addMsgs(r.data.map(mqm.msgHtml).join(''));
     });
   },
+  // direct mode: the browser connects to the broker over wss:// with the internal viewer account
+  startDirect: function () {
+    $('#mqm-tree').html('<span class="muted">Connecting...</span>');
+    mqm.call('get_viewer_credentials', {}, function (c) {
+      if (!c.status) { $('#mqm-tree').html('<div class="tip warn">' + mqm.esc(c.msg) + '</div>'); return; }
+      mqm.loadScript(mqm.MQTTJS, function () { return !!window.mqtt; }, function () {
+        mqm.live = {};
+        var client = mqm.mq = mqtt.connect(c.url, { username: c.username, password: c.password, clientId: 'aapanel-viewer-' + Math.random().toString(16).slice(2, 10), reconnectPeriod: 3000 });
+        client.on('connect', function () { $('#mqm-vstatus').html('<span class="ok">connected to ' + mqm.esc(c.url) + '</span>'); client.subscribe('#'); });
+        client.on('error', function (e) { $('#mqm-vstatus').html('<span class="bad">' + mqm.esc(e.message) + '</span>'); });
+        client.on('close', function () { $('#mqm-vstatus').html('<span class="muted">disconnected</span>'); });
+        client.on('message', function (topic, payload, packet) {
+          var text; try { text = new TextDecoder('utf-8', { fatal: true }).decode(payload); } catch (e) { text = Array.from(payload).map(function (b) { return ('0' + b.toString(16)).slice(-2); }).join(''); }
+          var m = { topic: topic, payload: text.length > 2048 ? text.slice(0, 2048) + ' …' : text, retain: packet.retain, ts: Date.now() / 1000 };
+          mqm.live[topic] = m;
+          var p = mqm.topicPrefix;
+          if (!p || topic === p || topic.indexOf(p + '/') === 0) mqm.addMsgs(mqm.msgHtml(m));
+          mqm._dirty = true;
+        });
+        mqm.every(1500, function () {
+          if (!mqm._dirty) return;
+          mqm._dirty = false;
+          var root = { children: {} };
+          Object.keys(mqm.live).sort().forEach(function (t) {
+            var node = root;
+            t.split('/').forEach(function (p) { node = node.children[p] = node.children[p] || { name: p, children: {} }; });
+            node.data = mqm.live[t];
+          });
+          var fin = function (n) { return Object.keys(n.children).map(function (k) { var c = n.children[k]; return { name: c.name, data: c.data, children: fin(c) }; }); };
+          mqm.renderTree(fin(root));
+        });
+      }, function () { $('#mqm-tree').html('<div class="tip warn">MQTT.js could not be loaded (offline server?). Use "Via panel".</div>'); });
+    });
+  },
+  closeDirect: function () {
+    if (mqm.mq) { try { mqm.mq.end(true); } catch (e) {} mqm.mq = null; }
+  },
   clearMsgs: function () {
-    mqm.call('clear_messages', {}, function (r) { $('#mqm-msgs').empty(); mqm.lastMsgId = 0; mqm.loadTree(); });
+    $('#mqm-msgs').empty();
+    if (mqm.viewMode === 'direct') { mqm.live = {}; mqm._dirty = true; return; }
+    mqm.call('clear_messages', {}, function () { mqm.lastMsgId = 0; mqm.loadTree(); });
   },
   publish: function () {
-    mqm.call('publish', {
-      topic: $.trim($('#mqm-ptopic').val()), payload: $('#mqm-ppayload').val(),
-      qos: $('#mqm-pqos').val(), retain: $('#mqm-pretain').is(':checked') ? 1 : 0
-    }, function (r) { mqm.result(r); });
+    var topic = $.trim($('#mqm-ptopic').val()), payload = $('#mqm-ppayload').val(),
+      qos = parseInt($('#mqm-pqos').val(), 10), retain = $('#mqm-pretain').is(':checked');
+    if (mqm.viewMode === 'direct' && mqm.mq && mqm.mq.connected) {
+      if (!topic || /[#+]/.test(topic) || topic[0] === '$') return layer.msg('Enter a concrete topic', { icon: 2 });
+      return mqm.mq.publish(topic, payload, { qos: qos, retain: retain }, function (e) { layer.msg(e ? e.message : 'Published', { icon: e ? 2 : 1 }); });
+    }
+    mqm.call('publish', { topic: topic, payload: payload, qos: qos, retain: retain ? 1 : 0 }, function (r) { mqm.result(r); });
   },
+
+  // ---------------------------------------------------------------- rules
+  rules: function () {
+    mqm.call('list_rules', {}, function (r) {
+      mqm._rules = r.data;
+      var h = '<div style="margin-bottom:10px"><button class="btn btn-success btn-sm" onclick="mqm.ruleForm()">Add rule</button>' +
+        '<span class="muted" style="margin-left:10px">Rules run on every message the broker receives: store it in MySQL, call a webhook, republish it or send an alert.</span></div>';
+      if (!r.mysql_ready) h += '<div class="tip warn">MySQL is not connected yet. MySQL actions need a database: see the <a class="btlink" onclick="mqm.open(\'database\')">Database</a> tab.</div>';
+      h += '<table class="table table-hover"><thead><tr><th>Rule</th><th>Topic</th><th>Actions</th><th>Matched</th><th>Last error</th><th style="text-align:right">Manage</th></tr></thead><tbody>';
+      if (!r.data.length) h += '<tr><td colspan="6" class="muted" style="text-align:center">No rules yet.</td></tr>';
+      r.data.forEach(function (x) {
+        var s = x.stats || {};
+        h += '<tr><td><b>' + mqm.esc(x.name) + '</b>' + (x.enabled ? '' : ' <span class="muted">(off)</span>') +
+          (x.conditions.length ? '<div class="muted">' + x.conditions.map(function (c) { return mqm.esc((c.path || 'payload') + ' ' + c.op + ' ' + (c.value || '')); }).join(' AND ') + '</div>' : '') + '</td>' +
+          '<td><code>' + mqm.esc(x.topic) + '</code></td>' +
+          '<td>' + x.actions.map(function (a) { return '<span class="badge">' + mqm.esc(a.type + (a.table ? ': ' + a.table : '')) + '</span>'; }).join('') + '</td>' +
+          '<td>' + (s.matched || 0) + (s.last_match ? '<div class="muted">' + mqm.ago(s.last_match, r.now) + '</div>' : '') + (s.dropped ? '<div class="bad">' + s.dropped + ' rate-limited</div>' : '') + '</td>' +
+          '<td>' + (s.errors ? '<span class="bad" title="' + mqm.esc(s.last_error) + '">' + s.errors + ' · ' + mqm.esc((s.last_error || '').slice(0, 60)) + '</span>' : '<span class="muted">-</span>') + '</td>' +
+          '<td style="text-align:right;white-space:nowrap"><a class="btlink" onclick="mqm.ruleForm(' + x.id + ')">Edit</a> | ' +
+          '<a class="btlink" onclick="mqm.toggleRule(' + x.id + ',' + (x.enabled ? 0 : 1) + ')">' + (x.enabled ? 'Disable' : 'Enable') + '</a> | ' +
+          '<a class="btlink" onclick="mqm.delRule(' + x.id + ',\'' + mqm.esc(x.name) + '\')">Delete</a></td></tr>';
+      });
+      h += '</tbody></table>';
+      h += '<div class="tip">Conditions read JSON payload fields, e.g. <code>temperature &gt; 30</code> or <code>data.state == open</code>. Templates: <code>{payload}</code> <code>{topic}</code> <code>{device}</code> <code>{ts}</code> <code>{json.temperature}</code>. ' +
+        'Webhooks receive <code>{"topic","payload","json","qos","retain","device","ts","rule"}</code>; with a secret, the body is signed in the <code>X-MQTT-Signature: sha256=…</code> header.</div>';
+      mqm.con(h);
+    });
+  },
+  condToText: function (cs) { return (cs || []).map(function (c) { return (c.path || 'payload') + ' ' + c.op + (c.value !== '' && c.value !== undefined ? ' ' + c.value : ''); }).join('\n'); },
+  textToConds: function (text) {
+    var out = [], err = null;
+    text.split('\n').forEach(function (line, i) {
+      line = line.trim();
+      if (!line) return;
+      var m = line.match(/^(\S+)\s+(>=|<=|==|!=|>|<|contains|not_exists|exists)(?:\s+(.*))?$/);
+      if (!m) { err = 'Condition line ' + (i + 1) + ': use "<field> <op> <value>", e.g. temperature > 30'; return; }
+      out.push({ path: m[1] === 'payload' ? '' : m[1], op: m[2], value: (m[3] || '').trim() });
+    });
+    return { conds: out, error: err };
+  },
+  colsToText: function (cols) { return (cols || []).map(function (c) { return c.name + ' ' + c.path + ' ' + c.type; }).join('\n'); },
+  textToCols: function (text) {
+    var out = [], err = null;
+    text.split('\n').forEach(function (line, i) {
+      line = line.trim();
+      if (!line) return;
+      var p = line.split(/\s+/);
+      if (p.length < 2) { err = 'Column line ' + (i + 1) + ': use "<column> <json.path> [number|text]"'; return; }
+      out.push({ name: p[0], path: p[1], type: p[2] === 'number' ? 'number' : 'text' });
+    });
+    return { cols: out, error: err };
+  },
+  actionHtml: function (a) {
+    var e = mqm.esc, body = '';
+    if (a.type === 'mysql') body =
+      '<div class="row"><label>Table</label><input type="text" class="bt-input-text" data-f="table" value="' + e(a.table || '') + '" placeholder="sensor_data"></div>' +
+      '<div class="row" style="align-items:flex-start"><label>Extra columns</label><div><textarea class="bt-input-text" data-f="columns" style="width:300px;height:60px" placeholder="temperature temperature number">' + e(mqm.colsToText(a.columns)) + '</textarea>' +
+      '<div class="muted">Optional, one per line: <code>column json.path number|text</code>. Table and columns are created automatically.</div></div></div>';
+    else if (a.type === 'webhook') body =
+      '<div class="row"><label>URL</label><input type="text" class="bt-input-text" data-f="url" value="' + e(a.url || '') + '" placeholder="http://127.0.0.1:3000/mqtt or https://site.com/hook.php"></div>' +
+      '<div class="row"><label>Secret (optional)</label><input type="text" class="bt-input-text" data-f="secret" value="' + e(a.secret || '') + '" placeholder="HMAC-SHA256 signing key"></div>';
+    else if (a.type === 'republish') body =
+      '<div class="row"><label>Target topic</label><input type="text" class="bt-input-text" data-f="topic" value="' + e(a.topic || '') + '" placeholder="alerts/{device}/temperature"></div>' +
+      '<div class="row"><label>Payload</label><input type="text" class="bt-input-text" data-f="payload" value="' + e(a.payload || '{payload}') + '"></div>' +
+      '<div class="row"><label>QoS / retain</label><select class="bt-input-text" data-f="qos" style="width:80px">' + [0, 1, 2].map(function (q) { return '<option' + (a.qos == q ? ' selected' : '') + '>' + q + '</option>'; }).join('') + '</select>' +
+      '<label style="font-weight:normal;margin-left:10px"><input type="checkbox" data-f="retain"' + (a.retain ? ' checked' : '') + '> retain</label></div>';
+    else if (a.type === 'alert') body =
+      '<div class="row"><label>Message</label><input type="text" class="bt-input-text" data-f="message" value="' + e(a.message || '{device}: temperature {json.temperature}°C') + '"></div>' +
+      '<div class="row"><label>Cooldown (s)</label><input type="number" class="bt-input-text" data-f="cooldown" value="' + (a.cooldown === undefined ? 300 : a.cooldown) + '" style="width:100px"> <span class="muted" style="margin-left:6px">uses the channels under Alerts &amp; settings</span></div>';
+    var titles = { mysql: 'Save to MySQL', webhook: 'HTTP webhook', republish: 'Republish', alert: 'Send alert' };
+    return '<div class="act" data-type="' + a.type + '"><div class="hd">' + titles[a.type] + '<a class="btlink mqm-act-del">remove</a></div>' + body + '</div>';
+  },
+  collectRule: function () {
+    var conds = mqm.textToConds($('#mqm-r-conds').val());
+    if (conds.error) return { error: conds.error };
+    var actions = [], err = null;
+    $('#mqm-r-actions .act').each(function () {
+      var el = $(this), a = { type: el.data('type') }, f = function (n) { return el.find('[data-f="' + n + '"]'); };
+      if (a.type === 'mysql') {
+        a.table = $.trim(f('table').val());
+        var cols = mqm.textToCols(f('columns').val());
+        if (cols.error) err = cols.error;
+        a.columns = cols.cols;
+      } else if (a.type === 'webhook') { a.url = $.trim(f('url').val()); a.secret = $.trim(f('secret').val()); }
+      else if (a.type === 'republish') { a.topic = $.trim(f('topic').val()); a.payload = f('payload').val(); a.qos = parseInt(f('qos').val(), 10); a.retain = f('retain').is(':checked'); }
+      else if (a.type === 'alert') { a.message = f('message').val(); a.cooldown = parseInt(f('cooldown').val(), 10) || 0; }
+      actions.push(a);
+    });
+    if (err) return { error: err };
+    return { rule: { name: $.trim($('#mqm-r-name').val()), topic: $.trim($('#mqm-r-topic').val()), enabled: $('#mqm-r-enabled').is(':checked'), conditions: conds.conds, actions: actions } };
+  },
+  ruleForm: function (id) {
+    var rule = id ? (mqm._rules || []).filter(function (x) { return x.id === id; })[0] : { name: '', topic: 'devices/+/telemetry', enabled: 1, conditions: [], actions: [{ type: 'mysql', table: 'telemetry', columns: [] }] };
+    var html = '<div class="mqm mqm-rule">' +
+      '<div class="row"><label>Name</label><input type="text" class="bt-input-text" id="mqm-r-name" value="' + mqm.esc(rule.name) + '" placeholder="Store telemetry">' +
+      '<label style="font-weight:normal;margin-left:12px;width:auto"><input type="checkbox" id="mqm-r-enabled"' + (rule.enabled ? ' checked' : '') + '> enabled</label></div>' +
+      '<div class="row"><label>Topic filter</label><input type="text" class="bt-input-text" id="mqm-r-topic" value="' + mqm.esc(rule.topic) + '"> <span class="muted" style="margin-left:6px">wildcards + and # allowed</span></div>' +
+      '<div class="row" style="align-items:flex-start"><label>Conditions</label><div><textarea class="bt-input-text" id="mqm-r-conds" style="width:300px;height:56px" placeholder="temperature > 30">' + mqm.esc(mqm.condToText(rule.conditions)) + '</textarea>' +
+      '<div class="muted">Optional, all must match. Operators: &gt; &gt;= &lt; &lt;= == != contains exists not_exists</div></div></div>' +
+      '<h3>Actions</h3><div id="mqm-r-actions">' + rule.actions.map(mqm.actionHtml).join('') + '</div>' +
+      '<div style="margin-bottom:10px">Add: <a class="btlink mqm-add" data-t="mysql">MySQL</a> · <a class="btlink mqm-add" data-t="webhook">Webhook</a> · <a class="btlink mqm-add" data-t="republish">Republish</a> · <a class="btlink mqm-add" data-t="alert">Alert</a></div>' +
+      '<h3>Test with a sample message</h3>' +
+      '<div class="row"><label>Topic</label><input type="text" class="bt-input-text" id="mqm-r-ttopic" value="devices/demo/telemetry"></div>' +
+      '<div class="row"><label>Payload</label><input type="text" class="bt-input-text" id="mqm-r-tpayload" value=\'{"temperature": 31.5, "humidity": 40}\'> <button class="btn btn-default btn-sm" style="margin-left:6px" id="mqm-r-test">Test</button></div>' +
+      '<pre id="mqm-r-tresult" style="display:none;max-height:160px;overflow:auto"></pre></div>';
+    layer.open({
+      type: 1, title: id ? 'Edit rule' : 'Add rule', area: ['720px', '640px'], closeBtn: 2, shadeClose: false,
+      btn: ['Save', 'Cancel'], content: html,
+      success: function () {
+        $('.mqm-add').click(function () { $('#mqm-r-actions').append(mqm.actionHtml({ type: $(this).data('t') })); });
+        $('#mqm-r-actions').on('click', '.mqm-act-del', function () { $(this).closest('.act').remove(); });
+        $('#mqm-r-test').click(function () {
+          var c = mqm.collectRule();
+          if (c.error) return layer.msg(c.error, { icon: 2 });
+          mqm.call('test_rule', { rule: JSON.stringify(c.rule), topic: $('#mqm-r-ttopic').val(), payload: $('#mqm-r-tpayload').val() }, function (r) {
+            if (!r.status) return mqm.result(r);
+            var d = r.data, out = d.matched ? 'MATCHED\n' : 'NOT MATCHED: ' + d.reason + '\n';
+            d.conditions.forEach(function (c) { out += (c.ok ? '  ✓ ' : '  ✗ ') + c.label + '\n'; });
+            d.actions.forEach(function (a) { out += '→ ' + JSON.stringify(a) + '\n'; });
+            $('#mqm-r-tresult').text(out).show();
+          });
+        });
+      },
+      yes: function (idx) {
+        var c = mqm.collectRule();
+        if (c.error) return layer.msg(c.error, { icon: 2 });
+        mqm.call('save_rule', { id: id || 0, rule: JSON.stringify(c.rule) }, function (r) { mqm.result(r, function () { layer.close(idx); mqm.rules(); }); }, 'Saving...');
+      }
+    });
+  },
+  toggleRule: function (id, en) { mqm.call('set_rule_enabled', { id: id, enabled: en }, function (r) { mqm.result(r, mqm.rules); }); },
+  delRule: function (id, name) {
+    layer.confirm('Delete rule <b>' + name + '</b>? Data already written to MySQL is kept.', { title: 'Delete rule', closeBtn: 2 }, function (i) {
+      layer.close(i);
+      mqm.call('delete_rule', { id: id }, function (r) { mqm.result(r, mqm.rules); });
+    });
+  },
+
+  // ---------------------------------------------------------------- database
+  database: function () {
+    mqm.call('get_settings', {}, function (r) {
+      var m = r.data.mysql, ready = m.user && m.database;
+      var h = '<h3>MySQL for rule storage</h3>' +
+        '<div class="row"><label>Status</label>' + (ready ? '<span class="ok">' + mqm.esc(m.user + '@' + m.host + ':' + m.port + ' / ' + m.database) + '</span> <a class="btlink" style="margin-left:8px" onclick="mqm.testMysql()">test</a>' : '<span class="muted">Not configured</span>') + '</div>' +
+        '<div class="tip">Quickest: let the plugin create a dedicated database and user on the panel\'s own MySQL server. Each rule\'s MySQL action creates its table automatically (columns: <code>id, received_at, topic, device, payload, qos, retained</code> + your extra columns).</div>' +
+        '<div class="row"><label>Database name</label><input type="text" class="bt-input-text" id="mqm-db-new" value="mqtt_data" style="width:180px"> <button class="btn btn-success btn-sm" style="margin-left:6px" onclick="mqm.setupMysql()">Create on panel MySQL</button></div>' +
+        '<h3>Or connect to an existing database</h3>' +
+        '<div class="row"><label>Host</label><input type="text" class="bt-input-text" id="mqm-db-host" value="' + mqm.esc(m.host) + '"></div>' +
+        '<div class="row"><label>Port</label><input type="number" class="bt-input-text" id="mqm-db-port" value="' + mqm.esc(m.port) + '"></div>' +
+        '<div class="row"><label>User</label><input type="text" class="bt-input-text" id="mqm-db-user" value="' + mqm.esc(m.user) + '"></div>' +
+        '<div class="row"><label>Password</label><input type="password" class="bt-input-text" id="mqm-db-pass" value="' + mqm.esc(m.password) + '"></div>' +
+        '<div class="row"><label>Database</label><input type="text" class="bt-input-text" id="mqm-db-name" value="' + mqm.esc(m.database) + '"></div>' +
+        '<div class="row"><label></label><button class="btn btn-success btn-sm" onclick="mqm.saveMysql()">Test &amp; save</button></div>';
+      mqm.con(h);
+    });
+  },
+  setupMysql: function () {
+    mqm.call('setup_panel_mysql', { database: $.trim($('#mqm-db-new').val()) }, function (r) { mqm.result(r, mqm.database); }, 'Creating database...');
+  },
+  saveMysql: function () {
+    mqm.call('save_mysql', { host: $('#mqm-db-host').val(), port: $('#mqm-db-port').val(), user: $('#mqm-db-user').val(), password: $('#mqm-db-pass').val(), database: $('#mqm-db-name').val() },
+      function (r) { mqm.result(r, mqm.database); }, 'Connecting...');
+  },
+  testMysql: function () { mqm.call('test_mysql', {}, function (r) { mqm.result(r); }, 'Connecting...'); },
 
   // ---------------------------------------------------------------- TLS & WSS
   secure: function () {
     mqm.call('get_settings', {}, function (r) {
-      var s = r.data; mqm.settings = s;
+      var s = r.data;
       var siteOpts = function (selected, needNginx) {
         if (!s.sites.length) return '<option value="">No sites in the panel</option>';
         return s.sites.map(function (x) {
@@ -347,6 +572,7 @@ var mqm = {
             mqm.esc(x.name) + (x.ssl ? '' : ' (no SSL)') + (needNginx && !x.nginx ? ' (no Nginx)' : '') + '</option>';
         }).join('');
       };
+      var wsPort = s.broker === 'emqx' ? s.emqx_ws_port : s.ws_port;
       var h = '<h3>Encrypted MQTT (mqtts://)</h3>' +
         '<div class="tip">Uses the Let\'s Encrypt certificate of a panel site. When the panel renews it, the broker picks up the new certificate automatically (checked hourly).</div>' +
         '<div class="row"><label>Status</label><span class="' + (s.tls_enabled ? 'ok' : 'muted') + '">' + (s.tls_enabled ? 'Enabled on ' + mqm.esc(s.tls_site) + ':' + s.tls_port : 'Disabled') + '</span></div>' +
@@ -355,7 +581,7 @@ var mqm = {
         '<div class="row"><label></label><button class="btn btn-success btn-sm" onclick="mqm.setTls(1)">' + (s.tls_enabled ? 'Update' : 'Enable mqtts://') + '</button>' +
         (s.tls_enabled ? ' <button class="btn btn-default btn-sm" style="margin-left:6px" onclick="mqm.setTls(0)">Disable</button>' : '') + '</div>' +
         '<h3>WebSocket for browsers (wss://)</h3>' +
-        '<div class="tip">Adds an Nginx reverse proxy <code>location</code> to the selected site so browser apps can connect to <code>wss://site' + mqm.esc(s.ws_path) + '</code>. The broker\'s WebSocket port (' + s.ws_port + ') stays bound to 127.0.0.1. The Nginx config is tested before reload and rolled back on error.</div>' +
+        '<div class="tip">Adds an Nginx reverse proxy <code>location</code> to the selected site so browser apps can connect to <code>wss://site' + mqm.esc(s.ws_path) + '</code>. The broker\'s WebSocket port (' + wsPort + ') stays bound to 127.0.0.1. The Nginx config is tested before reload and rolled back on error.</div>' +
         '<div class="row"><label>Status</label><span class="' + (s.ws_enabled ? 'ok' : 'muted') + '">' + (s.ws_enabled ? 'wss://' + mqm.esc(s.ws_site) + mqm.esc(s.ws_path) : 'Disabled') + '</span></div>' +
         '<div class="row"><label>Site</label><select class="bt-input-text" id="mqm-ws-site">' + siteOpts(s.ws_site, true) + '</select></div>' +
         '<div class="row"><label>Path</label><input type="text" class="bt-input-text" id="mqm-ws-path" value="' + mqm.esc(s.ws_path) + '"></div>' +
@@ -375,6 +601,40 @@ var mqm = {
       function (r) { mqm.result(r, mqm.secure); }, 'Applying...');
   },
 
+  // ---------------------------------------------------------------- broker
+  broker: function () {
+    mqm.call('get_broker_status', {}, function (s) {
+      var card = function (id, name, desc, installed) {
+        var active = s.broker === id;
+        var btn = active ? '<span class="ok"><b>Active</b></span>' :
+          (installed ? '<button class="btn btn-success btn-sm" onclick="mqm.switchBroker(\'' + id + '\')">Switch to ' + name + '</button>' :
+            (id === 'emqx' ? (s.emqx_installing ? '<span class="muted">Installing...</span>' : '<button class="btn btn-default btn-sm" onclick="mqm.installEmqx()">Install EMQX</button>') : '<span class="bad">not installed</span>'));
+        return '<div class="card" style="flex:1 1 280px"><div class="v">' + name + '</div><div class="muted" style="margin:6px 0 10px;line-height:1.6">' + desc + '</div>' + btn + '</div>';
+      };
+      var h = '<div class="cards">' +
+        card('mosquitto', 'Mosquitto', 'Light and simple. Runs comfortably on a 512 MB VPS. Recommended for most setups.', s.mosquitto_installed) +
+        card('emqx', 'EMQX', 'High-throughput broker for many thousands of connections. Needs at least 1-2 GB RAM. Its dashboard stays on 127.0.0.1:18083 (reach it through an SSH tunnel).', s.emqx_installed) +
+        '</div>' +
+        '<div class="tip">Devices, rules, TLS and WSS settings are shared: switching keeps every device\'s credentials. Connected devices drop for a few seconds and reconnect. With EMQX, logins and topic permissions are checked by the plugin\'s monitor service; permission changes apply within one minute (EMQX cache).</div>';
+      if (s.emqx_installing || s.install_log) h += '<h3>EMQX installation log</h3><div class="logbox" style="height:220px" id="mqm-emqx-log">' + mqm.esc(s.install_log || '') + '</div>';
+      mqm.con(h);
+      var b = $('#mqm-emqx-log')[0]; if (b) b.scrollTop = b.scrollHeight;
+      if (s.emqx_installing) mqm.every(4000, function () { mqm.stopTimer(); mqm.broker(); });
+    });
+  },
+  installEmqx: function () {
+    layer.confirm('Install EMQX from the official EMQX package repository? It needs at least 1-2 GB RAM. Mosquitto keeps running until you switch.', { title: 'Install EMQX', closeBtn: 2 }, function (i) {
+      layer.close(i);
+      mqm.call('install_emqx', {}, function (r) { mqm.result(r, mqm.broker); });
+    });
+  },
+  switchBroker: function (b) {
+    layer.confirm('Switch the broker to <b>' + b + '</b>? Connected devices disconnect for a few seconds.', { title: 'Switch broker', closeBtn: 2 }, function (i) {
+      layer.close(i);
+      mqm.call('switch_broker', { broker: b }, function (r) { mqm.result(r, mqm.broker); }, 'Switching broker...');
+    });
+  },
+
   // ---------------------------------------------------------------- alerts & settings
   alerts: function () {
     mqm.call('get_settings', {}, function (r) {
@@ -383,14 +643,14 @@ var mqm = {
         return '<label style="font-weight:normal;margin-right:12px"><input type="checkbox" class="mqm-ch" value="' + mqm.esc(c) + '"' +
           (s.alert_panel_channels.indexOf(c) >= 0 ? ' checked' : '') + '> ' + mqm.esc(c) + '</label>';
       }).join('') : '<span class="muted">No panel message channels found</span>';
-      var h = '<h3>Offline alerts</h3>' +
-        '<div class="row"><label>Alert after</label><input type="number" class="bt-input-text" id="mqm-offmin" value="' + s.offline_minutes + '" style="width:90px"> <span style="margin-left:6px">minutes offline</span></div>' +
+      var h = '<h3>Alerts (offline devices and rule alerts)</h3>' +
+        '<div class="row"><label>Offline alert after</label><input type="number" class="bt-input-text" id="mqm-offmin" value="' + s.offline_minutes + '" style="width:90px"> <span style="margin-left:6px">minutes</span></div>' +
         '<div class="row"><label>Panel channels</label><div>' + ch + '<div class="muted">Configure these channels under the panel\'s Settings &gt; Notifications first.</div></div></div>' +
         '<div class="row"><label>Webhook URL</label><input type="text" class="bt-input-text" id="mqm-webhook" value="' + mqm.esc(s.alert_webhook) + '" placeholder="https://example.com/hooks/mqtt (JSON POST)"></div>' +
         '<div class="row"><label>Telegram bot token</label><input type="text" class="bt-input-text" id="mqm-tgtoken" value="' + mqm.esc(s.alert_telegram_token) + '" placeholder="optional, direct Telegram fallback"></div>' +
         '<div class="row"><label>Telegram chat ID</label><input type="text" class="bt-input-text" id="mqm-tgchat" value="' + mqm.esc(s.alert_telegram_chat) + '"></div>' +
         '<h3>Broker</h3>' +
-        '<div class="row"><label>Capture messages</label><label style="font-weight:normal"><input type="checkbox" id="mqm-capture-cb"' + (s.capture_messages ? ' checked' : '') + '> keep the last ' + s.message_buffer + ' messages for the live viewer</label></div>' +
+        '<div class="row"><label>Capture messages</label><label style="font-weight:normal"><input type="checkbox" id="mqm-capture-cb"' + (s.capture_messages ? ' checked' : '') + '> keep the last ' + s.message_buffer + ' messages for the live viewer (rules run either way)</label></div>' +
         '<div class="row"><label>Plain port public</label><label style="font-weight:normal"><input type="checkbox" id="mqm-plain-cb"' + (s.plain_public ? ' checked' : '') + '> open port ' + s.plain_port + ' to the internet <span class="bad">(not encrypted, not recommended)</span></label></div>' +
         '<div class="row"><label></label><button class="btn btn-success btn-sm" onclick="mqm.saveSettings()">Save</button>' +
         '<button class="btn btn-default btn-sm" style="margin-left:6px" onclick="mqm.testAlert()">Send test alert</button></div>';
@@ -414,9 +674,8 @@ var mqm = {
   logs: function (which) {
     which = which || 'broker';
     mqm.call('get_logs', { log: which, lines: 400 }, function (r) {
-      mqm.con('<div style="margin-bottom:8px">' +
-        '<button class="btn btn-sm ' + (which === 'broker' ? 'btn-success' : 'btn-default') + '" onclick="mqm.logs(\'broker\')">Broker log</button> ' +
-        '<button class="btn btn-sm ' + (which === 'monitor' ? 'btn-success' : 'btn-default') + '" onclick="mqm.logs(\'monitor\')">Monitor log</button></div>' +
+      var btn = function (id, label) { return '<button class="btn btn-sm ' + (which === id ? 'btn-success' : 'btn-default') + '" onclick="mqm.logs(\'' + id + '\')">' + label + '</button> '; };
+      mqm.con('<div style="margin-bottom:8px">' + btn('broker', 'Broker log') + btn('monitor', 'Monitor log') + btn('emqx_install', 'EMQX install log') + '</div>' +
         '<div class="logbox" id="mqm-logbox">' + mqm.esc(r.msg || 'Log is empty.') + '</div>');
       var b = $('#mqm-logbox')[0]; b.scrollTop = b.scrollHeight;
     });
@@ -425,11 +684,13 @@ var mqm = {
   // ---------------------------------------------------------------- init
   open: function (tab) {
     mqm.stopTimer();
+    mqm.closeDirect();
     $('.mqm .bt-w-menu p').removeClass('bgw').filter('[data-tab="' + tab + '"]').addClass('bgw');
-    ({ overview: mqm.overview, devices: mqm.devices, topics: mqm.topics, secure: mqm.secure, alerts: mqm.alerts, logs: mqm.logs })[tab]();
+    ({ overview: mqm.overview, devices: mqm.devices, topics: mqm.topics, rules: mqm.rules, database: mqm.database,
+      secure: mqm.secure, broker: mqm.broker, alerts: mqm.alerts, logs: mqm.logs })[tab]();
   },
   init: function () {
-    $('.layui-layer-page').css({ width: '960px' });
+    $('.layui-layer-page').css({ width: '1000px' });
     $('.mqm .bt-w-menu p').click(function () { mqm.open($(this).data('tab')); });
     mqm.open('overview');
   }

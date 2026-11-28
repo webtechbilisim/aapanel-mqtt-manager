@@ -1,5 +1,6 @@
 # coding: utf-8
 """Plugin class tests with the broker/service layer stubbed out."""
+import json
 import os
 import sys
 import tempfile
@@ -23,6 +24,7 @@ class PluginTests(unittest.TestCase):
         conn = core.db_connect()
         conn.execute('DELETE FROM devices')
         conn.execute('DELETE FROM messages')
+        conn.execute('DELETE FROM rules')
         conn.commit()
         conn.close()
         self.p = plugin.mqtt_manager_main()
@@ -31,10 +33,11 @@ class PluginTests(unittest.TestCase):
         def fake_apply(force_restart=False):
             self.applied += 1
             cfg = core.load_config()
-            self.p._ensure_monitor_credentials(cfg)
+            self.p._credentials(cfg)
             devices = self.p._devices()
             core.write_text(core.ACL_FILE, core.build_acl(devices))
-            core.write_text(core.PASSWD_FILE, core.build_passwd(devices, cfg['monitor_pw_hash']))
+            core.write_text(core.PASSWD_FILE,
+                            core.build_passwd(devices, cfg['monitor_pw_hash'], cfg['viewer_pw_hash']))
             return True, 'ok'
         self.p._apply = fake_apply
 
@@ -68,12 +71,47 @@ class PluginTests(unittest.TestCase):
         self.assertTrue(self.p.delete_device(Get(id=dev['id']))['status'])
         self.assertEqual(self.p.list_devices(Get())['data'], [])
 
-    def test_free_limit(self):
-        for i in range(core.FREE_DEVICE_LIMIT):
+    def test_no_device_limit(self):
+        for i in range(15):
             self.assertTrue(self.p.add_device(Get(username='dev%02d' % i))['status'])
-        r = self.p.add_device(Get(username='one-too-many'))
-        self.assertFalse(r['status'])
-        self.assertIn('free edition', r['msg'])
+        self.assertEqual(len(self.p.list_devices(Get())['data']), 15)
+
+    def test_rules_crud_and_dry_run(self):
+        rule = {'name': 'hot', 'topic': 'devices/+/telemetry',
+                'conditions': [{'path': 'temperature', 'op': '>', 'value': '30'}],
+                'actions': [{'type': 'mysql', 'table': 'telemetry',
+                             'columns': [{'name': 'temperature', 'path': 'temperature', 'type': 'number'}]},
+                            {'type': 'republish', 'topic': 'alerts/{device}', 'payload': 'hot {json.temperature}'}]}
+        r = self.p.save_rule(Get(rule=json.dumps(rule)))
+        self.assertTrue(r['status'], r)
+        rows = self.p.list_rules(Get())['data']
+        self.assertEqual(rows[0]['name'], 'hot')
+        rid = rows[0]['id']
+        self.assertTrue(self.p.set_rule_enabled(Get(id=rid, enabled='0'))['status'])
+        self.assertEqual(self.p.list_rules(Get())['data'][0]['enabled'], 0)
+
+        t = self.p.test_rule(Get(rule=json.dumps(rule), topic='devices/gh1/telemetry', payload='{"temperature": 31}'))
+        self.assertTrue(t['data']['matched'])
+        self.assertEqual(t['data']['actions'][0]['columns'], {'temperature': 31.0})
+        self.assertEqual(t['data']['actions'][1], {'type': 'republish', 'topic': 'alerts/gh1', 'payload': 'hot 31'})
+        t = self.p.test_rule(Get(rule=json.dumps(rule), topic='devices/gh1/telemetry', payload='{"temperature": 20}'))
+        self.assertFalse(t['data']['matched'])
+
+        self.assertFalse(self.p.save_rule(Get(rule='{"name":"x","topic":"a/#","actions":[]}'))['status'])
+        self.assertTrue(self.p.delete_rule(Get(id=rid))['status'])
+        self.assertEqual(self.p.list_rules(Get())['data'], [])
+
+    def test_viewer_requires_wss(self):
+        self.assertFalse(self.p.get_viewer_credentials(Get())['status'])
+        cfg = core.load_config()
+        cfg.update(ws_enabled=True, ws_site='iot.example.com')
+        core.save_config(cfg)
+        try:
+            r = self.p.get_viewer_credentials(Get())
+            self.assertEqual((r['url'], r['username']), ('wss://iot.example.com/mqtt', core.VIEWER_USER))
+        finally:
+            cfg['ws_enabled'] = False
+            core.save_config(cfg)
 
     def test_rejects_acl_injection(self):
         r = self.p.add_device(Get(username='evil', topics='[{"topic":"a\\nuser x","access":"read"}]'))

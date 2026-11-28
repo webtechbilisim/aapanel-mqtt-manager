@@ -1,40 +1,47 @@
-# aaPanel MQTT Manager (MVP v0.1.0)
+# aaPanel MQTT Manager
 
-An aaPanel plugin built on Mosquitto. It connects the MQTT broker to the parts aaPanel already manages: domains, SSL, Nginx and notification channels.
+An aaPanel plugin that turns a panel server into an IoT backend. It runs an MQTT broker (Mosquitto or EMQX) and connects it to the parts aaPanel already manages: domains, SSL certificates, Nginx, MySQL and notification channels.
 
-## What the MVP includes
+Free and open source (MIT). No device limits, no paid tier.
 
-| Feature | How it works |
+| Usually done by hand | In the plugin |
 |---|---|
-| Mosquitto setup | `install.sh` installs it via apt/dnf/yum; the plugin generates `mosquitto.conf` (the original is backed up) |
-| Device management | Add / edit / disable / delete devices, reset passwords. Per-device ACL, last seen time, IP |
-| Onboarding info | The password is shown once (only the hash is stored). QR code + JSON + a `mosquitto_pub` test command |
-| Live topic viewer | Topic tree, recent messages (2 s polling), publish from the browser (QoS / retain) |
-| TLS (`mqtts://`) | A panel site's Let's Encrypt certificate is bound to port 8883. Renewals are picked up automatically by an hourly check |
-| WSS | Adds an Nginx `location = /mqtt` proxy block to the site. Rolled back if `nginx -t` fails |
-| Offline alerts | Connect / disconnect events from the broker log + LWT. "Device X has been offline for N minutes" and "back online" notifications |
-| Notification channels | aaPanel's own channels (`class/msg/*_msg.py`), a generic JSON webhook, a direct Telegram bot |
-| Free edition limit | 10 devices (`FREE_DEVICE_LIMIT`), lifted with `edition: pro` |
+| Get and renew a TLS certificate for the broker | The panel's Let's Encrypt certificate is bound to `mqtts://` (8883) and re-applied after each renewal |
+| WebSocket setup for browsers | One click adds an Nginx `wss://your-site/mqtt` reverse proxy |
+| Write usernames, passwords and ACLs per device | "Add device" generates credentials, allowed topics and a QR code with the connection details |
+| Code a service that writes messages to a database | A rule stores matching topics in the panel's MySQL; tables and columns are created automatically |
+| Push data to a website on the same server | A rule sends an HTTP webhook (optionally HMAC-signed) to a local PHP or Node app |
+| Get notified when a device drops | "Device X has been offline for 10 minutes" through aaPanel's own channels (email, Telegram, ...), a webhook or a Telegram bot |
 
-Security defaults: anonymous access is off, 1883 is bound to `127.0.0.1` only, the WebSocket port (9001) is local only, and passwords are hashed in Mosquitto's format (`mosquitto_passwd -U`, or PBKDF2-SHA512 `$7$` if the tool is missing). All device-supplied content is escaped in the UI, and topic / username validation prevents line injection into the ACL file.
+## Features
 
-## File layout
+- **Brokers:** Mosquitto (default, light) or EMQX 5 (high throughput), switchable from the panel. Devices, rules and TLS/WSS settings carry over.
+- **Devices:** add / edit / disable / delete, password reset, per-device topic ACL, online status, last seen, IP. Passwords are shown once and stored as PBKDF2-SHA512 hashes.
+- **Live topic viewer:** topic tree, recent messages, publish from the browser. Two modes: *via panel* (works without WSS) or *direct* (MQTT.js over `wss://`).
+- **Rule engine:** topic filter + conditions on JSON fields (`temperature > 30`, `data.state == open`) + actions:
+  - `mysql`: store the message; extra columns can be extracted from JSON paths
+  - `webhook`: HTTP POST with JSON body, retries, `X-MQTT-Signature: sha256=…` when a secret is set
+  - `republish`: templated topic / payload (`alerts/{device}`, `{json.temperature}`)
+  - `alert`: notification with cooldown
+  - Dry-run tester in the rule editor, per-rule match / error statistics, rate limit and loop protection
+- **MySQL:** one click creates a dedicated database and user on the panel's MySQL, or connect to any existing database.
+- **TLS and WSS:** panel certificates, Nginx config tested with `nginx -t` and rolled back on error.
+- **Offline alerts:** broker connection events + Last Will messages.
 
-```
-mqtt_manager/                 → on the server: /www/server/panel/plugin/mqtt_manager/
-  info.json                   plugin metadata
-  install.sh                  install / uninstall (called by aaPanel)
-  mqtt_manager_main.py        panel class (API methods) + CLI: init | apply | cleanup
-  mqtt_core.py                pure logic: config/ACL/passwd generation, Nginx block, log parser, DB
-  monitor.py                  systemd service (aapanel-mqtt-monitor): paho-mqtt, log tailing, alerts
-  notifier.py                 alert delivery
-  index.html                  panel UI (jQuery + layer, the panel's own components)
-  icon.png
-tests/                        31 unit tests (no server required)
-build.py                      builds dist/mqtt_manager.zip (with LF line endings)
-```
+### Security defaults
 
-Runtime data lives in `/www/server/mqtt_manager/` (config.json, mqtt.db, passwd, acl, certs/, logs/). This folder is kept on uninstall so devices are not lost.
+Anonymous access is off. Plain MQTT (1883) is bound to `127.0.0.1` unless you explicitly open it. WebSocket and the EMQX dashboard are local only. All device-supplied content is escaped in the UI, and topic / username validation prevents injection into the ACL file. With EMQX, authentication and ACL checks go to a token-protected HTTP endpoint on `127.0.0.1`.
+
+## Installation
+
+1. Download `mqtt_manager.zip` from the [latest release](https://github.com/webtechbilisim/aapanel-mqtt-manager/releases/latest).
+2. aaPanel → **App Store** → **Import plugin** → select the zip.
+3. Open **MQTT Manager**, then **TLS & WSS** → enable `mqtts://` with one of your site certificates.
+4. Allow TCP 8883 in your cloud provider's firewall / security group.
+
+Manual install: copy the `mqtt_manager/` folder to `/www/server/panel/plugin/mqtt_manager/` and run `bash install.sh install` there.
+
+Requirements: aaPanel 7+ with Nginx, Mosquitto 2.x (installed automatically on Debian/Ubuntu/RHEL family). EMQX needs at least 1-2 GB RAM. MySQL actions need MySQL 5.7+ / MariaDB 10.3+.
 
 ## Device convention
 
@@ -42,6 +49,30 @@ Runtime data lives in `/www/server/mqtt_manager/` (config.json, mqtt.db, passwd,
 - Default permission: `readwrite devices/<name>/#`
 - Last Will: `devices/<name>/status` = `offline` (retained); publish `online` after connecting
 - Every message under `devices/<name>/...` updates "last seen" (reliable, because the ACL only lets that device write there)
+
+A step-by-step ESP32 guide is in [docs/](docs/).
+
+## How it works
+
+```
+mqtt_manager/                 → on the server: /www/server/panel/plugin/mqtt_manager/
+  info.json                   plugin metadata
+  install.sh                  install / uninstall (called by aaPanel)
+  emqx_install.sh             installs EMQX from the official repository (Broker tab)
+  mqtt_manager_main.py        panel class (API methods) + CLI: init | apply | cleanup
+  mqtt_core.py                config/ACL/passwd generation, topic matching, log & event parsing, DB
+  rules.py                    rule engine: conditions, templates, MySQL writer, webhooks
+  emqx.py                     EMQX config + HTTP auth/ACL endpoint
+  monitor.py                  systemd service (aapanel-mqtt-monitor)
+  notifier.py                 alert delivery
+  index.html                  panel UI
+tests/                        unit tests (no server required)
+build.py                      builds dist/mqtt_manager.zip
+```
+
+The **monitor service** (`aapanel-mqtt-monitor`) subscribes to all topics as an internal user: it feeds the live viewer, runs rules, tracks device status (Mosquitto log or EMQX `$SYS` client events), sends alerts and watches certificate renewals. With EMQX it also serves the auth endpoint, so **devices cannot log in while the monitor is stopped** (systemd restarts it automatically).
+
+Runtime data lives in `/www/server/mqtt_manager/` (config.json, mqtt.db, passwd, acl, certs/, logs/). It is kept on uninstall so devices are not lost.
 
 ## Development
 
@@ -53,26 +84,16 @@ python -m unittest discover -s tests
 python build.py
 ```
 
-To try it on a server: aaPanel > App Store > Import plugin with `dist/mqtt_manager.zip`. Or copy the folder to `/www/server/panel/plugin/mqtt_manager/` and run `bash install.sh install`.
+## Known limitations / to verify on your panel version
 
-## Deliberate deviation from the original plan
+The plugin is unit tested but aaPanel's internal APIs change between versions. Please open an issue if one of these fails on your server:
 
-**The live viewer does not connect directly from the browser with MQTT.js**; it polls through the panel instead. Reasons: it works before WSS is set up, no broker credentials are sent to the browser, the panel session already handles authorization, and there is no CDN dependency. If it falls short under heavy traffic (hundreds of msg/s), an MQTT.js mode can be added as a second option.
-
-## To verify on a real aaPanel server
-
-The code was tested on Windows. The following depend on the aaPanel version and have not yet been tried on a real server:
-
-1. **Notification channels:** the signatures of `public.init_msg(name)` and the channel objects' `send_msg` / `push_data` vary between versions. `notifier.send_panel` tries several; check with "Send test alert".
-2. **Firewall:** `firewalls.firewalls().AddAcceptPort` may have moved to a different module in newer aaPanel versions. If it fails, the UI tells the user to open the port manually.
-3. **Nginx vhost:** the block is inserted after the `#SSL-END` line, or after the `server_name` line if that marker is missing. Check this in case aaPanel changes its vhost template.
-4. **`info.json` fields** and the plugin window width (`.layui-layer-page` is set to 960px).
-5. **Mosquitto 1.6** (Ubuntu 20.04): the config is written to be compatible but has not been tested.
-6. `request_token`: assumes the panel's global CSRF header is added to `$.ajax` calls.
-
-## Next phase (Pro)
-
-Saving topics to MySQL (automatic table creation), HTTP webhooks (topic → local PHP/Node app), a rule engine, unlimited devices, EMQX support, an optional MQTT.js live viewer.
+1. **Panel notification channels:** `public.init_msg` and the channel objects' `send_msg` / `push_data` signatures vary; check with "Send test alert".
+2. **Firewall:** `firewalls.firewalls().AddAcceptPort`; if it fails the UI asks you to open the port manually.
+3. **Nginx vhost:** the WSS block is inserted after `#SSL-END`, or after `server_name` if that marker is missing.
+4. **Panel database list:** the database created for rules is registered in the panel's Databases page on a best-effort basis.
+5. **EMQX:** tested against the documented EMQX 5 config format; settings in `emqx.conf` override dashboard changes. Permission changes apply within one minute (EMQX authorization cache).
+6. Direct (MQTT.js) viewer and QR codes load their libraries from unpkg / cdnjs; on offline servers use the "via panel" viewer and "Copy as JSON".
 
 ## License
 

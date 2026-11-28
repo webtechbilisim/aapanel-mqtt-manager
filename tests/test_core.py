@@ -40,15 +40,17 @@ class ValidationTests(unittest.TestCase):
 class PasswordTests(unittest.TestCase):
     def test_pbkdf2_format(self):
         salt = b'0123456789ab'
-        h = core.hash_password_pbkdf2('secret', 101, salt)
+        h = core.hash_password('secret', 101, salt)
         parts = h.split('$')
         self.assertEqual(parts[1], '7')
         self.assertEqual(parts[2], '101')
         self.assertEqual(base64.b64decode(parts[3]), salt)
         expected = hashlib.pbkdf2_hmac('sha512', b'secret', salt, 101)
         self.assertEqual(base64.b64decode(parts[4]), expected)
-        self.assertTrue(core.verify_password_pbkdf2('secret', h))
-        self.assertFalse(core.verify_password_pbkdf2('wrong', h))
+        self.assertTrue(core.verify_password('secret', h))
+        self.assertFalse(core.verify_password('wrong', h))
+        self.assertFalse(core.verify_password('secret', 'garbage'))
+        self.assertTrue(core.verify_password('pw', core.hash_password('pw')))
 
     def test_random_password(self):
         p = core.random_password(24)
@@ -67,12 +69,13 @@ class GenerationTests(unittest.TestCase):
     def test_acl(self):
         acl = core.build_acl(self.devices)
         self.assertIn('user __panel_monitor\ntopic readwrite #\ntopic read $SYS/#', acl)
+        self.assertIn('user __panel_viewer\ntopic readwrite #', acl)
         self.assertIn('user dev1\ntopic readwrite devices/dev1/#\ntopic read broadcast/#', acl)
         self.assertNotIn('dev2', acl)
 
     def test_passwd(self):
-        pw = core.build_passwd(self.devices, '$7$mon')
-        self.assertEqual(pw, '__panel_monitor:$7$mon\ndev1:$7$x\n')
+        pw = core.build_passwd(self.devices, '$7$mon', '$7$view')
+        self.assertEqual(pw, '__panel_monitor:$7$mon\n__panel_viewer:$7$view\ndev1:$7$x\n')
 
     def test_conf_defaults_are_locked_down(self):
         conf = core.build_mosquitto_conf(dict(core.DEFAULT_CONFIG))
@@ -173,6 +176,56 @@ class LogParserTests(unittest.TestCase):
         self.assertIsNone(core.device_from_topic('devices//x'))
         self.assertTrue(core.is_offline_payload(b' Offline '))
         self.assertFalse(core.is_offline_payload(b'online'))
+
+
+class MatchingTests(unittest.TestCase):
+    def test_topic_matches(self):
+        cases = [('a/b', 'a/b', True), ('a/+', 'a/b', True), ('a/+', 'a/b/c', False), ('a/#', 'a', True),
+                 ('a/#', 'a/b/c', True), ('#', 'a/b', True), ('#', '$SYS/x', False), ('$SYS/#', '$SYS/x', True),
+                 ('+/b', 'a/b', True), ('a/b', 'a/c', False), ('a/b/c', 'a/b', False)]
+        for f, t, exp in cases:
+            self.assertEqual(core.topic_matches(f, t), exp, (f, t))
+
+    def test_filter_covers(self):
+        cases = [('a/#', 'a/b/#', True), ('a/#', 'a/+', True), ('a/+', 'a/#', False), ('a/+', 'a/+', True),
+                 ('a/b', 'a/+', False), ('a/+/c', 'a/x/c', True), ('#', '$SYS/#', False), ('a/b', 'a/b', True)]
+        for r, sub, exp in cases:
+            self.assertEqual(core.filter_covers(r, sub), exp, (r, sub))
+
+    def test_device_access(self):
+        topics = [{'topic': 'devices/d1/#', 'access': 'readwrite'}, {'topic': 'cmd/d1', 'access': 'read'},
+                  {'topic': 'up/d1', 'access': 'write'}]
+        self.assertTrue(core.device_access(topics, 'devices/d1/temp', 'write'))
+        self.assertTrue(core.device_access(topics, 'devices/d1/#', 'read'))
+        self.assertTrue(core.device_access(topics, 'cmd/d1', 'read'))
+        self.assertFalse(core.device_access(topics, 'cmd/d1', 'write'))
+        self.assertTrue(core.device_access(topics, 'up/d1', 'write'))
+        self.assertFalse(core.device_access(topics, 'up/d1', 'read'))
+        self.assertFalse(core.device_access(topics, 'devices/d2/x', 'write'))
+        self.assertFalse(core.device_access(topics, '#', 'read'))
+
+    def test_emqx_events(self):
+        ev = core.parse_emqx_event('$SYS/brokers/emqx@127.0.0.1/clients/c1/connected',
+                                   b'{"clientid":"c1","username":"dev1","ipaddress":"1.2.3.4","ts":1700000000123}')
+        self.assertEqual(ev, {'type': 'connect', 'ts': 1700000000, 'ip': '1.2.3.4', 'client_id': 'c1',
+                              'username': 'dev1'})
+        ev = core.parse_emqx_event('$SYS/brokers/n/clients/c1/disconnected', b'{"username":"dev1","ts":1700000001000}')
+        self.assertEqual((ev['type'], ev['client_id'], ev['username']), ('disconnect', 'c1', 'dev1'))
+        self.assertIsNone(core.parse_emqx_event('$SYS/brokers/n/stats/connections/count', b'1'))
+
+    def test_validate_topic_name(self):
+        self.assertIsNone(core.validate_topic_name('a/b'))
+        for bad in ('a/#', 'a/+', '$SYS/x', ''):
+            self.assertIsNotNone(core.validate_topic_name(bad), bad)
+
+    def test_internal_credentials(self):
+        cfg = dict(core.DEFAULT_CONFIG)
+        self.assertTrue(core.ensure_internal_credentials(cfg))
+        self.assertTrue(core.verify_password(cfg['monitor_password'], cfg['monitor_pw_hash']))
+        self.assertTrue(core.verify_password(cfg['viewer_password'], cfg['viewer_pw_hash']))
+        self.assertFalse(core.ensure_internal_credentials(cfg))
+        self.assertEqual(core.ws_backend_port(cfg), 9001)
+        self.assertEqual(core.ws_backend_port(dict(cfg, broker='emqx')), 8083)
 
 
 class TreeAndDbTests(unittest.TestCase):
