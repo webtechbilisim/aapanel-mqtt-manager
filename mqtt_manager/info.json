@@ -1,0 +1,10 @@
+{
+  "title": "MQTT Manager",
+  "name": "mqtt_manager",
+  "ps": "Mosquitto MQTT broker with device credentials and ACLs, live topic viewer, mqtts:// with panel SSL certificates, wss:// through Nginx and offline alerts.",
+  "versions": "0.1.0",
+  "checks": "/www/server/panel/plugin/mqtt_manager",
+  "author": "Webtech",
+  "home": "",
+  "date": "2026-11-28"
+}

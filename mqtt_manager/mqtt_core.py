@@ -1,0 +1,574 @@
+# coding: utf-8
+"""
+Pure logic for the aaPanel MQTT Manager plugin.
+
+Nothing in this module imports aaPanel's `public` module, so it can be unit
+tested on any machine. Both the panel plugin class (mqtt_manager_main.py) and
+the background monitor (monitor.py) build on it.
+
+Python 3.6+ compatible (aaPanel ships its own Python under /www/server/panel/pyenv).
+"""
+import base64
+import hashlib
+import json
+import os
+import re
+import secrets
+import shutil
+import sqlite3
+import subprocess
+import tempfile
+import time
+
+# --------------------------------------------------------------------------
+# Paths
+# --------------------------------------------------------------------------
+PLUGIN_NAME = 'mqtt_manager'
+PLUGIN_DIR = os.path.dirname(os.path.abspath(__file__))
+DATA_DIR = os.environ.get('MQTT_MANAGER_DATA', '/www/server/mqtt_manager')
+
+CONFIG_FILE = os.path.join(DATA_DIR, 'config.json')
+DB_FILE = os.path.join(DATA_DIR, 'mqtt.db')
+STATS_FILE = os.path.join(DATA_DIR, 'stats.json')
+PASSWD_FILE = os.path.join(DATA_DIR, 'passwd')
+ACL_FILE = os.path.join(DATA_DIR, 'acl')
+CERT_DIR = os.path.join(DATA_DIR, 'certs')
+LOG_DIR = os.path.join(DATA_DIR, 'logs')
+BROKER_LOG = os.path.join(LOG_DIR, 'mosquitto.log')
+MONITOR_LOG = os.path.join(LOG_DIR, 'monitor.log')
+PERSIST_DIR = os.path.join(DATA_DIR, 'data') + '/'
+
+MOSQUITTO_CONF = '/etc/mosquitto/mosquitto.conf'
+MOSQUITTO_CONF_BACKUP = os.path.join(DATA_DIR, 'mosquitto.conf.orig')
+
+PANEL_DIR = '/www/server/panel'
+PANEL_CERT_DIR = os.path.join(PANEL_DIR, 'vhost/cert')
+PANEL_NGINX_VHOST_DIR = os.path.join(PANEL_DIR, 'vhost/nginx')
+NGINX_BIN = '/www/server/nginx/sbin/nginx'
+
+MONITOR_SERVICE = 'aapanel-mqtt-monitor'
+
+FREE_DEVICE_LIMIT = 10
+
+# Usernames starting with this prefix are reserved for the plugin itself.
+RESERVED_PREFIX = '__'
+MONITOR_USER = '__panel_monitor'
+
+WSS_MARK_START = '#MQTT-WSS-START'
+WSS_MARK_END = '#MQTT-WSS-END'
+
+DEFAULT_CONFIG = {
+    # Encrypted MQTT (mqtts://) using a panel site's certificate
+    'tls_enabled': False,
+    'tls_site': '',
+    'tls_port': 8883,
+    # Plain MQTT on all interfaces. Off by default: 1883 is then bound to
+    # 127.0.0.1 only (used by the monitor service).
+    'plain_public': False,
+    'plain_port': 1883,
+    # WebSocket listener (local only), published through Nginx as wss://site/path
+    'ws_enabled': False,
+    'ws_site': '',
+    'ws_path': '/mqtt',
+    'ws_port': 9001,
+    # Device offline alerts
+    'offline_minutes': 10,
+    'alert_panel_channels': [],      # e.g. ["mail", "telegram"] (aaPanel message channels)
+    'alert_webhook': '',             # generic JSON POST
+    'alert_telegram_token': '',      # direct Telegram bot fallback
+    'alert_telegram_chat': '',
+    # Live topic viewer
+    'capture_messages': True,
+    'message_buffer': 300,
+    'payload_max_bytes': 2048,
+    # Internal credentials (generated on init)
+    'monitor_password': '',
+    'edition': 'free',
+}
+
+
+# --------------------------------------------------------------------------
+# Small helpers
+# --------------------------------------------------------------------------
+def now():
+    return int(time.time())
+
+
+def ensure_dirs():
+    for d in (DATA_DIR, CERT_DIR, LOG_DIR, PERSIST_DIR):
+        if not os.path.isdir(d):
+            os.makedirs(d, 0o750)
+
+
+def read_text(path, default=''):
+    try:
+        with open(path, 'r', encoding='utf-8', errors='replace') as f:
+            return f.read()
+    except (IOError, OSError):
+        return default
+
+
+def write_text(path, content, mode=0o640):
+    """Atomic write: temp file in the same dir + rename."""
+    d = os.path.dirname(path) or '.'
+    fd, tmp = tempfile.mkstemp(dir=d, prefix='.tmp_')
+    try:
+        with os.fdopen(fd, 'w', encoding='utf-8') as f:
+            f.write(content)
+        os.chmod(tmp, mode)
+        os.replace(tmp, path)
+    finally:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+
+
+def random_password(length=24):
+    alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789'
+    return ''.join(secrets.choice(alphabet) for _ in range(length))
+
+
+def file_digest(path):
+    h = hashlib.sha256()
+    try:
+        with open(path, 'rb') as f:
+            for chunk in iter(lambda: f.read(65536), b''):
+                h.update(chunk)
+    except (IOError, OSError):
+        return ''
+    return h.hexdigest()
+
+
+# --------------------------------------------------------------------------
+# Config
+# --------------------------------------------------------------------------
+def load_config():
+    cfg = dict(DEFAULT_CONFIG)
+    raw = read_text(CONFIG_FILE)
+    if raw:
+        try:
+            cfg.update(json.loads(raw))
+        except ValueError:
+            pass
+    return cfg
+
+
+def save_config(cfg):
+    ensure_dirs()
+    write_text(CONFIG_FILE, json.dumps(cfg, indent=2, ensure_ascii=False), 0o600)
+
+
+# --------------------------------------------------------------------------
+# Validation
+# --------------------------------------------------------------------------
+USERNAME_RE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_.\-]{2,63}$')
+ACCESS_VALUES = ('read', 'write', 'readwrite')
+
+
+def validate_username(name):
+    if not name or not USERNAME_RE.match(name):
+        return 'Device name must be 3-64 characters: letters, digits, "_", "-", "." and start with a letter or digit.'
+    if name.startswith(RESERVED_PREFIX):
+        return 'Names starting with "__" are reserved.'
+    return None
+
+
+def validate_topic_filter(topic):
+    """Validate an MQTT topic filter as used in an ACL line."""
+    if not topic or len(topic) > 512:
+        return 'Topic must be 1-512 characters.'
+    if any(ord(c) < 32 or ord(c) == 127 for c in topic):
+        return 'Topic must not contain control characters.'
+    if topic != topic.strip():
+        return 'Topic must not start or end with whitespace.'
+    levels = topic.split('/')
+    for i, level in enumerate(levels):
+        if '#' in level and (level != '#' or i != len(levels) - 1):
+            return '"#" is only allowed as the last level on its own (e.g. sensors/#).'
+        if '+' in level and level != '+':
+            return '"+" must occupy a whole level (e.g. sensors/+/temp).'
+    return None
+
+
+def default_device_topics(username):
+    return [{'topic': 'devices/%s/#' % username, 'access': 'readwrite'}]
+
+
+def normalize_topics(topics):
+    """Validate a list of {topic, access}; returns (list, error)."""
+    if isinstance(topics, str):
+        try:
+            topics = json.loads(topics) if topics.strip() else []
+        except ValueError:
+            return None, 'Topic list is not valid JSON.'
+    if not isinstance(topics, list):
+        return None, 'Topic list must be a list.'
+    out, seen = [], set()
+    for t in topics:
+        if not isinstance(t, dict):
+            return None, 'Each topic entry must be an object.'
+        topic = str(t.get('topic', '')).strip()
+        access = str(t.get('access', 'readwrite')).strip()
+        err = validate_topic_filter(topic)
+        if err:
+            return None, '%s (%s)' % (err, topic)
+        if access not in ACCESS_VALUES:
+            return None, 'Access must be read, write or readwrite.'
+        key = (topic, access)
+        if key not in seen:
+            seen.add(key)
+            out.append({'topic': topic, 'access': access})
+    return out, None
+
+
+# --------------------------------------------------------------------------
+# Database (shared by panel + monitor, WAL mode)
+# --------------------------------------------------------------------------
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS devices (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    username     TEXT NOT NULL UNIQUE,
+    description  TEXT NOT NULL DEFAULT '',
+    pw_hash      TEXT NOT NULL,
+    topics       TEXT NOT NULL DEFAULT '[]',
+    enabled      INTEGER NOT NULL DEFAULT 1,
+    created_at   INTEGER NOT NULL,
+    status       TEXT NOT NULL DEFAULT 'unknown',
+    last_seen    INTEGER NOT NULL DEFAULT 0,
+    last_ip      TEXT NOT NULL DEFAULT '',
+    client_id    TEXT NOT NULL DEFAULT '',
+    alerted      INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS topics (
+    topic        TEXT PRIMARY KEY,
+    payload      BLOB,
+    qos          INTEGER NOT NULL DEFAULT 0,
+    retain       INTEGER NOT NULL DEFAULT 0,
+    count        INTEGER NOT NULL DEFAULT 0,
+    updated_at   INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS messages (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    topic        TEXT NOT NULL,
+    payload      BLOB,
+    qos          INTEGER NOT NULL DEFAULT 0,
+    retain       INTEGER NOT NULL DEFAULT 0,
+    ts           REAL NOT NULL
+);
+CREATE TABLE IF NOT EXISTS events (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts           INTEGER NOT NULL,
+    kind         TEXT NOT NULL,
+    username     TEXT NOT NULL DEFAULT '',
+    detail       TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_events_ts ON events(ts);
+"""
+
+
+def db_connect():
+    ensure_dirs()
+    conn = sqlite3.connect(DB_FILE, timeout=10)
+    conn.row_factory = sqlite3.Row
+    conn.execute('PRAGMA journal_mode=WAL')
+    conn.execute('PRAGMA busy_timeout=10000')
+    conn.executescript(SCHEMA)
+    return conn
+
+
+def add_event(conn, kind, username='', detail=''):
+    conn.execute('INSERT INTO events(ts, kind, username, detail) VALUES (?,?,?,?)',
+                 (now(), kind, username, detail))
+    conn.execute('DELETE FROM events WHERE id <= (SELECT MAX(id) - 2000 FROM events)')
+
+
+# --------------------------------------------------------------------------
+# Password hashing (Mosquitto password_file format)
+# --------------------------------------------------------------------------
+def _hash_with_mosquitto_passwd(username, password):
+    """Let mosquitto's own tool hash the password (keeps the format in sync with
+    the installed broker version). Password never appears on a command line."""
+    tool = shutil.which('mosquitto_passwd')
+    if not tool:
+        return None
+    fd, tmp = tempfile.mkstemp(prefix='.mqpw_')
+    try:
+        with os.fdopen(fd, 'w') as f:
+            f.write('%s:%s\n' % (username, password))
+        os.chmod(tmp, 0o600)
+        r = subprocess.run([tool, '-U', tmp], stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=15)
+        if r.returncode != 0:
+            return None
+        line = read_text(tmp).strip()
+        if ':' not in line:
+            return None
+        return line.split(':', 1)[1]
+    finally:
+        os.remove(tmp)
+
+
+def hash_password_pbkdf2(password, iterations=101, salt=None):
+    """Mosquitto 2.x `$7$` format: PBKDF2-HMAC-SHA512, 12 byte salt."""
+    salt = salt or os.urandom(12)
+    dk = hashlib.pbkdf2_hmac('sha512', password.encode('utf-8'), salt, iterations)
+    return '$7$%d$%s$%s' % (iterations,
+                            base64.b64encode(salt).decode(),
+                            base64.b64encode(dk).decode())
+
+
+def verify_password_pbkdf2(password, pw_hash):
+    parts = pw_hash.split('$')
+    if len(parts) != 5 or parts[1] != '7':
+        return False
+    iterations = int(parts[2])
+    salt = base64.b64decode(parts[3])
+    return secrets.compare_digest(hash_password_pbkdf2(password, iterations, salt), pw_hash)
+
+
+def hash_password(username, password):
+    return _hash_with_mosquitto_passwd(username, password) or hash_password_pbkdf2(password)
+
+
+# --------------------------------------------------------------------------
+# Broker file generation
+# --------------------------------------------------------------------------
+def _access_lines(topics):
+    """ACL lines; 'readwrite' collapses into one line."""
+    return ['topic %s %s' % (t['access'], t['topic']) for t in topics]
+
+
+def build_acl(devices, monitor_user=MONITOR_USER):
+    lines = [
+        '# Managed by aaPanel MQTT Manager. Manual edits will be overwritten.',
+        '',
+        'user %s' % monitor_user,
+        'topic readwrite #',
+        'topic read $SYS/#',
+        '',
+    ]
+    for d in devices:
+        if not d['enabled']:
+            continue
+        topics = json.loads(d['topics']) if isinstance(d['topics'], str) else d['topics']
+        lines.append('user %s' % d['username'])
+        lines.extend(_access_lines(topics))
+        lines.append('')
+    return '\n'.join(lines) + '\n'
+
+
+def build_passwd(devices, monitor_hash, monitor_user=MONITOR_USER):
+    lines = ['%s:%s' % (monitor_user, monitor_hash)]
+    for d in devices:
+        if d['enabled']:
+            lines.append('%s:%s' % (d['username'], d['pw_hash']))
+    return '\n'.join(lines) + '\n'
+
+
+def cert_paths(site):
+    """Where the broker's copy of a panel site's certificate lives."""
+    return (os.path.join(CERT_DIR, 'fullchain.pem'), os.path.join(CERT_DIR, 'privkey.pem'))
+
+
+def panel_cert_paths(site):
+    base = os.path.join(PANEL_CERT_DIR, site)
+    return (os.path.join(base, 'fullchain.pem'), os.path.join(base, 'privkey.pem'))
+
+
+def build_mosquitto_conf(cfg, tls_ready=False):
+    """Render mosquitto.conf. Works with Mosquitto 1.6 and 2.x."""
+    out = [
+        '# Managed by aaPanel MQTT Manager (%s). Manual edits will be overwritten.' % PLUGIN_NAME,
+        '# Original config backed up to %s' % MOSQUITTO_CONF_BACKUP,
+        '',
+        'per_listener_settings false',
+        'allow_anonymous false',
+        'password_file %s' % PASSWD_FILE,
+        'acl_file %s' % ACL_FILE,
+        '',
+        'persistence true',
+        'persistence_location %s' % PERSIST_DIR,
+        '',
+        'log_dest file %s' % BROKER_LOG,
+        'log_type error',
+        'log_type warning',
+        'log_type notice',
+        'log_type information',
+        'connection_messages true',
+        'log_timestamp true',
+        '',
+    ]
+
+    plain_port = int(cfg.get('plain_port') or 1883)
+    if cfg.get('plain_public'):
+        out += ['# Plain MQTT, reachable from outside (not encrypted!)',
+                'listener %d' % plain_port, '']
+    else:
+        out += ['# Plain MQTT, local only (used by the panel monitor and same-server apps)',
+                'listener %d 127.0.0.1' % plain_port, '']
+
+    if cfg.get('tls_enabled') and tls_ready:
+        certfile, keyfile = cert_paths(cfg.get('tls_site'))
+        out += ['# MQTT over TLS (mqtts://) with the certificate of %s' % cfg.get('tls_site'),
+                'listener %d' % int(cfg.get('tls_port') or 8883),
+                'certfile %s' % certfile,
+                'keyfile %s' % keyfile]
+        # Mosquitto 1.x requires cafile or capath on TLS listeners.
+        if os.path.isdir('/etc/ssl/certs'):
+            out.append('capath /etc/ssl/certs')
+        out.append('')
+
+    if cfg.get('ws_enabled'):
+        out += ['# WebSocket, local only; published by Nginx as wss://%s%s' % (cfg.get('ws_site'), cfg.get('ws_path')),
+                'listener %d 127.0.0.1' % int(cfg.get('ws_port') or 9001),
+                'protocol websockets', '']
+
+    return '\n'.join(out) + '\n'
+
+
+# --------------------------------------------------------------------------
+# Nginx WSS reverse proxy block
+# --------------------------------------------------------------------------
+WS_PATH_RE = re.compile(r'^/[A-Za-z0-9_\-/]{1,63}$')
+
+
+def build_wss_block(ws_path, ws_port, indent='    '):
+    body = [
+        WSS_MARK_START,
+        'location = %s {' % ws_path,
+        '    proxy_pass http://127.0.0.1:%d;' % int(ws_port),
+        '    proxy_http_version 1.1;',
+        '    proxy_set_header Upgrade $http_upgrade;',
+        '    proxy_set_header Connection "upgrade";',
+        '    proxy_set_header Host $host;',
+        '    proxy_set_header X-Real-IP $remote_addr;',
+        '    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;',
+        '    proxy_read_timeout 3600s;',
+        '    proxy_send_timeout 3600s;',
+        '    proxy_buffering off;',
+        '}',
+        WSS_MARK_END,
+    ]
+    return '\n'.join(indent + l for l in body) + '\n'
+
+
+def remove_wss_block(conf):
+    pattern = re.compile(r'[ \t]*' + re.escape(WSS_MARK_START) + r'.*?' + re.escape(WSS_MARK_END) + r'[ \t]*\n?',
+                         re.S)
+    return pattern.sub('', conf)
+
+
+def insert_wss_block(conf, ws_path, ws_port):
+    """Insert (or replace) the proxy block inside the site's server{} block.
+
+    Preferred anchor is aaPanel's `#SSL-END` marker; falls back to the first
+    `server_name` line. Returns None if no anchor is found.
+    """
+    conf = remove_wss_block(conf)
+    block = build_wss_block(ws_path, ws_port)
+    for anchor in (r'^[ \t]*#SSL-END[^\n]*\n', r'^[ \t]*server_name[^\n]*\n'):
+        m = re.search(anchor, conf, re.M)
+        if m:
+            return conf[:m.end()] + block + conf[m.end():]
+    return None
+
+
+# --------------------------------------------------------------------------
+# Broker log parsing (connection events)
+# --------------------------------------------------------------------------
+# 1700000000: New client connected from 1.2.3.4:51234 as dev1 (p2, c1, k60, u'dev1').
+RE_CONNECT = re.compile(
+    r"^(?P<ts>\d+): New client connected from (?P<ip>\S+?)(?::\d+)? as (?P<cid>\S+) \(.*?u'(?P<user>[^']*)'\)")
+RE_CONNECT_NOUSER = re.compile(r"^(?P<ts>\d+): New client connected from (?P<ip>\S+?)(?::\d+)? as (?P<cid>\S+) \(")
+# Client dev1 disconnected. / closed its connection. / has exceeded timeout, disconnecting.
+# Socket error on client dev1, disconnecting.
+RE_DISCONNECT = re.compile(
+    r"^(?P<ts>\d+): (?:Client (?P<cid>\S+?)(?: \[[^\]]*\])? (?:disconnected|closed its connection|has exceeded timeout|"
+    r"already connected, closing old connection)|Socket error on client (?P<cid2>\S+?),)")
+RE_AUTH_FAIL = re.compile(r"^(?P<ts>\d+): Client (?P<cid>\S+) disconnected, not authori[sz]ed\.")
+# 1700000000: mosquitto version 2.0.18 starting / terminating
+RE_BROKER = re.compile(r"^(?P<ts>\d+): mosquitto version \S+ (?P<state>starting|terminating)")
+
+
+def parse_log_line(line):
+    """Return a dict event or None.
+
+    {'type': 'connect', 'ts', 'ip', 'client_id', 'username'}
+    {'type': 'disconnect', 'ts', 'client_id'}
+    {'type': 'auth_fail', 'ts', 'client_id'}
+    {'type': 'broker', 'ts', 'state': 'starting'|'terminating'}
+    """
+    line = line.strip()
+    m = RE_BROKER.match(line)
+    if m:
+        return {'type': 'broker', 'ts': int(m.group('ts')), 'state': m.group('state')}
+    m = RE_AUTH_FAIL.match(line)
+    if m:
+        return {'type': 'auth_fail', 'ts': int(m.group('ts')), 'client_id': m.group('cid')}
+    m = RE_CONNECT.match(line)
+    if m:
+        return {'type': 'connect', 'ts': int(m.group('ts')), 'ip': m.group('ip'),
+                'client_id': m.group('cid'), 'username': m.group('user')}
+    m = RE_CONNECT_NOUSER.match(line)
+    if m:
+        return {'type': 'connect', 'ts': int(m.group('ts')), 'ip': m.group('ip'),
+                'client_id': m.group('cid'), 'username': ''}
+    m = RE_DISCONNECT.match(line)
+    if m:
+        return {'type': 'disconnect', 'ts': int(m.group('ts')),
+                'client_id': m.group('cid') or m.group('cid2')}
+    return None
+
+
+def device_from_topic(topic):
+    """devices/<username>/... -> username (ACL guarantees only that user writes there)."""
+    if topic.startswith('devices/'):
+        parts = topic.split('/', 2)
+        if len(parts) >= 2 and parts[1]:
+            return parts[1]
+    return None
+
+
+OFFLINE_PAYLOADS = (b'offline', b'0', b'false', b'disconnected', b'lost')
+
+
+def is_offline_payload(payload):
+    return payload.strip().lower() in OFFLINE_PAYLOADS
+
+
+# --------------------------------------------------------------------------
+# Topic tree for the UI
+# --------------------------------------------------------------------------
+def build_topic_tree(rows):
+    """rows: iterable of dicts with 'topic' -> nested {name, topic, children, data}."""
+    root = {'name': '', 'children': {}}
+    for r in rows:
+        node = root
+        parts = r['topic'].split('/')
+        for i, p in enumerate(parts):
+            node = node['children'].setdefault(p, {'name': p, 'children': {}})
+            if i == len(parts) - 1:
+                node['data'] = r
+
+    def finish(node):
+        kids = [finish(c) for _, c in sorted(node['children'].items())]
+        out = {'name': node['name'], 'children': kids}
+        if 'data' in node:
+            out['data'] = node['data']
+        return out
+
+    return finish(root)['children']
+
+
+def payload_preview(payload, limit=2048):
+    """bytes -> (text, is_binary) for display."""
+    if payload is None:
+        return '', False
+    data = bytes(payload[:limit])
+    try:
+        text = data.decode('utf-8')
+        binary = False
+    except UnicodeDecodeError:
+        text = data.hex()
+        binary = True
+    if len(payload) > limit:
+        text += ' …(%d bytes)' % len(payload)
+    return text, binary

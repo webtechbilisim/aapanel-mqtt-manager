@@ -1,0 +1,205 @@
+# coding: utf-8
+"""Unit tests for the pure plugin logic. Run: python -m unittest discover tests"""
+import base64
+import hashlib
+import json
+import os
+import sys
+import tempfile
+import unittest
+
+TMP = tempfile.mkdtemp(prefix='mqm_test_')
+os.environ['MQTT_MANAGER_DATA'] = TMP
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'mqtt_manager'))
+
+import mqtt_core as core  # noqa: E402
+
+
+class ValidationTests(unittest.TestCase):
+    def test_usernames(self):
+        self.assertIsNone(core.validate_username('greenhouse-01'))
+        self.assertIsNone(core.validate_username('a.b_c'))
+        for bad in ('', 'ab', '__panel', '-start', 'has space', 'x' * 65, 'ü-sensor', 'a:b'):
+            self.assertIsNotNone(core.validate_username(bad), bad)
+
+    def test_topic_filters(self):
+        for ok in ('a', 'a/b', 'a/+/c', 'a/#', '#', '+', 'devices/x/#', '/leading'):
+            self.assertIsNone(core.validate_topic_filter(ok), ok)
+        for bad in ('', 'a/#/b', 'a#', 'a/b+', 'a\nb', ' a', 'a ', 'x' * 513):
+            self.assertIsNotNone(core.validate_topic_filter(bad), bad)
+
+    def test_normalize_topics(self):
+        topics, err = core.normalize_topics('[{"topic":"a/#","access":"read"},{"topic":"a/#","access":"read"}]')
+        self.assertIsNone(err)
+        self.assertEqual(topics, [{'topic': 'a/#', 'access': 'read'}])
+        self.assertIsNotNone(core.normalize_topics('[{"topic":"a/#","access":"all"}]')[1])
+        self.assertIsNotNone(core.normalize_topics('not json')[1])
+        self.assertIsNotNone(core.normalize_topics('[{"topic":"a\\nuser evil"}]')[1])
+
+
+class PasswordTests(unittest.TestCase):
+    def test_pbkdf2_format(self):
+        salt = b'0123456789ab'
+        h = core.hash_password_pbkdf2('secret', 101, salt)
+        parts = h.split('$')
+        self.assertEqual(parts[1], '7')
+        self.assertEqual(parts[2], '101')
+        self.assertEqual(base64.b64decode(parts[3]), salt)
+        expected = hashlib.pbkdf2_hmac('sha512', b'secret', salt, 101)
+        self.assertEqual(base64.b64decode(parts[4]), expected)
+        self.assertTrue(core.verify_password_pbkdf2('secret', h))
+        self.assertFalse(core.verify_password_pbkdf2('wrong', h))
+
+    def test_random_password(self):
+        p = core.random_password(24)
+        self.assertEqual(len(p), 24)
+        self.assertNotEqual(p, core.random_password(24))
+
+
+class GenerationTests(unittest.TestCase):
+    devices = [
+        {'username': 'dev1', 'pw_hash': '$7$x', 'enabled': 1,
+         'topics': json.dumps([{'topic': 'devices/dev1/#', 'access': 'readwrite'},
+                               {'topic': 'broadcast/#', 'access': 'read'}])},
+        {'username': 'dev2', 'pw_hash': '$7$y', 'enabled': 0, 'topics': '[]'},
+    ]
+
+    def test_acl(self):
+        acl = core.build_acl(self.devices)
+        self.assertIn('user __panel_monitor\ntopic readwrite #\ntopic read $SYS/#', acl)
+        self.assertIn('user dev1\ntopic readwrite devices/dev1/#\ntopic read broadcast/#', acl)
+        self.assertNotIn('dev2', acl)
+
+    def test_passwd(self):
+        pw = core.build_passwd(self.devices, '$7$mon')
+        self.assertEqual(pw, '__panel_monitor:$7$mon\ndev1:$7$x\n')
+
+    def test_conf_defaults_are_locked_down(self):
+        conf = core.build_mosquitto_conf(dict(core.DEFAULT_CONFIG))
+        self.assertIn('allow_anonymous false', conf)
+        self.assertIn('listener 1883 127.0.0.1', conf)
+        self.assertNotIn('listener 8883', conf)
+        self.assertNotIn('protocol websockets', conf)
+
+    def test_conf_tls_and_ws(self):
+        cfg = dict(core.DEFAULT_CONFIG, tls_enabled=True, tls_site='iot.example.com', ws_enabled=True,
+                   ws_site='iot.example.com')
+        conf = core.build_mosquitto_conf(cfg, tls_ready=True)
+        self.assertIn('listener 8883\ncertfile ', conf)
+        self.assertIn('listener 9001 127.0.0.1\nprotocol websockets', conf)
+        # TLS requested but cert not ready -> no TLS listener
+        self.assertNotIn('listener 8883', core.build_mosquitto_conf(cfg, tls_ready=False))
+
+    def test_conf_plain_public(self):
+        conf = core.build_mosquitto_conf(dict(core.DEFAULT_CONFIG, plain_public=True))
+        self.assertIn('listener 1883\n', conf)
+        self.assertNotIn('127.0.0.1\n', conf.split('listener 1883')[1].split('\n')[0] + '\n')
+
+
+NGINX_CONF = """server
+{
+    listen 80;
+    listen 443 ssl http2;
+    server_name iot.example.com;
+    index index.php index.html;
+    root /www/wwwroot/iot.example.com;
+
+    #SSL-START SSL related configuration
+    ssl_certificate    /www/server/panel/vhost/cert/iot.example.com/fullchain.pem;
+    #SSL-END
+
+    location ~ .*\\.(gif|jpg)$
+    {
+        expires 30d;
+    }
+}
+"""
+
+
+class NginxTests(unittest.TestCase):
+    def test_insert_after_ssl_end(self):
+        out = core.insert_wss_block(NGINX_CONF, '/mqtt', 9001)
+        self.assertIn('#SSL-END\n    #MQTT-WSS-START\n    location = /mqtt {', out)
+        self.assertIn('proxy_pass http://127.0.0.1:9001;', out)
+        self.assertEqual(out.count('#MQTT-WSS-START'), 1)
+
+    def test_idempotent_and_removable(self):
+        once = core.insert_wss_block(NGINX_CONF, '/mqtt', 9001)
+        twice = core.insert_wss_block(once, '/ws', 9001)
+        self.assertEqual(twice.count('#MQTT-WSS-START'), 1)
+        self.assertIn('location = /ws {', twice)
+        self.assertEqual(core.remove_wss_block(twice), NGINX_CONF)
+
+    def test_fallback_anchor(self):
+        conf = 'server {\n    listen 80;\n    server_name a.com;\n}\n'
+        out = core.insert_wss_block(conf, '/mqtt', 9001)
+        self.assertIn('server_name a.com;\n    #MQTT-WSS-START', out)
+        self.assertIsNone(core.insert_wss_block('events {}\n', '/mqtt', 9001))
+
+    def test_ws_path_validation(self):
+        self.assertTrue(core.WS_PATH_RE.match('/mqtt'))
+        for bad in ('mqtt', '/mq tt', '/mqtt;', '/a{b}', '/' + 'a' * 70):
+            self.assertFalse(core.WS_PATH_RE.match(bad), bad)
+
+
+class LogParserTests(unittest.TestCase):
+    def test_connect(self):
+        ev = core.parse_log_line("1700000000: New client connected from 1.2.3.4:51234 as dev1 (p2, c1, k60, u'dev1').")
+        self.assertEqual(ev, {'type': 'connect', 'ts': 1700000000, 'ip': '1.2.3.4', 'client_id': 'dev1',
+                              'username': 'dev1'})
+
+    def test_connect_ipv6_and_no_user(self):
+        ev = core.parse_log_line("1700000000: New client connected from ::1:5000 as abc (p2, c1, k60).")
+        self.assertEqual((ev['ip'], ev['client_id'], ev['username']), ('::1', 'abc', ''))
+
+    def test_disconnects(self):
+        for line in ('1700000001: Client dev1 disconnected.',
+                     '1700000001: Client dev1 closed its connection.',
+                     '1700000001: Client dev1 has exceeded timeout, disconnecting.',
+                     '1700000001: Socket error on client dev1, disconnecting.'):
+            ev = core.parse_log_line(line)
+            self.assertEqual((ev['type'], ev['client_id']), ('disconnect', 'dev1'), line)
+
+    def test_auth_fail_and_broker(self):
+        self.assertEqual(core.parse_log_line('1700000002: Client x disconnected, not authorised.')['type'], 'auth_fail')
+        ev = core.parse_log_line('1700000003: mosquitto version 2.0.18 starting')
+        self.assertEqual((ev['type'], ev['state']), ('broker', 'starting'))
+        self.assertIsNone(core.parse_log_line('1700000004: Opening ipv4 listen socket on port 1883.'))
+
+    def test_device_from_topic(self):
+        self.assertEqual(core.device_from_topic('devices/dev1/temp'), 'dev1')
+        self.assertEqual(core.device_from_topic('devices/dev1'), 'dev1')
+        self.assertIsNone(core.device_from_topic('other/dev1'))
+        self.assertIsNone(core.device_from_topic('devices//x'))
+        self.assertTrue(core.is_offline_payload(b' Offline '))
+        self.assertFalse(core.is_offline_payload(b'online'))
+
+
+class TreeAndDbTests(unittest.TestCase):
+    def test_tree(self):
+        tree = core.build_topic_tree([{'topic': 'a/b/c'}, {'topic': 'a/b'}, {'topic': 'x'}])
+        self.assertEqual([n['name'] for n in tree], ['a', 'x'])
+        b = tree[0]['children'][0]
+        self.assertEqual(b['data']['topic'], 'a/b')
+        self.assertEqual(b['children'][0]['data']['topic'], 'a/b/c')
+
+    def test_payload_preview(self):
+        self.assertEqual(core.payload_preview(b'hello'), ('hello', False))
+        self.assertEqual(core.payload_preview(b'\xff\x00'), ('ff00', True))
+        text, _ = core.payload_preview(b'a' * 10, 4)
+        self.assertTrue(text.startswith('aaaa') and '10 bytes' in text)
+
+    def test_db_and_config_roundtrip(self):
+        conn = core.db_connect()
+        core.add_event(conn, 'test', 'dev1', 'x')
+        conn.commit()
+        self.assertEqual(conn.execute('SELECT COUNT(*) FROM events').fetchone()[0], 1)
+        conn.close()
+        cfg = core.load_config()
+        cfg['offline_minutes'] = 7
+        core.save_config(cfg)
+        self.assertEqual(core.load_config()['offline_minutes'], 7)
+
+
+if __name__ == '__main__':
+    unittest.main()
