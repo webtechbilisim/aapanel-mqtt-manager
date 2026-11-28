@@ -73,8 +73,9 @@ var mqm = {
   viewMode: 'poll',
   mq: null,          // MQTT.js client (direct mode)
   live: {},          // direct mode: topic -> {payload, ts}
-  MQTTJS: 'https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js',
-  QRJS: 'https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js',
+  // Bundled with the plugin (static/js, see static/js/THIRD_PARTY.md); served by the panel, no CDN needed
+  MQTTJS: '/mqtt_manager/static/js/mqtt.min.js',
+  QRJS: '/mqtt_manager/static/js/qrcode.min.js',
 
   // ---------------------------------------------------------------- helpers
   esc: function (s) {
@@ -263,7 +264,7 @@ var mqm = {
     mqm.loadScript(mqm.QRJS, function () { return !!window.QRCode; }, function () {
       try { new QRCode($('#mqm-qr')[0], { text: cfgJson, width: 170, height: 170, correctLevel: QRCode.CorrectLevel.M }); }
       catch (e) { $('#mqm-qr').html('<span class="muted">QR unavailable</span>'); }
-    }, function () { $('#mqm-qr').html('<span class="muted">QR library could not be loaded (offline server?). Use "Copy as JSON".</span>'); });
+    }, function () { $('#mqm-qr').html('<span class="muted">QR library (static/js/qrcode.min.js) could not be loaded. Reinstall the plugin or use "Copy as JSON".</span>'); });
   },
   resetPw: function (id, name) {
     layer.confirm('Generate a new password for <b>' + name + '</b>? The device must be updated with the new password.', { title: 'New password', closeBtn: 2 }, function (i) {
@@ -379,7 +380,7 @@ var mqm = {
           var fin = function (n) { return Object.keys(n.children).map(function (k) { var c = n.children[k]; return { name: c.name, data: c.data, children: fin(c) }; }); };
           mqm.renderTree(fin(root));
         });
-      }, function () { $('#mqm-tree').html('<div class="tip warn">MQTT.js could not be loaded (offline server?). Use "Via panel".</div>'); });
+      }, function () { $('#mqm-tree').html('<div class="tip warn">MQTT.js (static/js/mqtt.min.js) could not be loaded. Reinstall the plugin or use "Via panel".</div>'); });
     });
   },
   closeDirect: function () {

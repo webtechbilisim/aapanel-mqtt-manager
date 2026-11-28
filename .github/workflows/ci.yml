@@ -63,6 +63,18 @@ jobs:
           bad = [n for n in z.namelist() if n.endswith(('.sh', '.py')) and b'\r' in z.read(n)]
           print('CRLF in:', bad) if bad else print('ok')
           sys.exit(1 if bad else 0)"
+      - name: Package contains the plugin files and bundled libraries
+        run: |
+          cd dist && python -c "
+          import zipfile, sys
+          names = set(zipfile.ZipFile('mqtt_manager.zip').namelist())
+          need = ['info.json', 'icon.png', 'index.html', 'install.sh', 'mqtt_manager_main.py', 'monitor.py',
+                  'static/js/mqtt.min.js', 'static/js/qrcode.min.js']
+          missing = [n for n in need if 'mqtt_manager/' + n not in names]
+          print('missing:', missing) if missing else print('ok')
+          sys.exit(1 if missing else 0)"
+      - name: UI loads no scripts from a CDN
+        run: "! grep -nE 'src=.https?://|https?://[^\"]+\\.js' mqtt_manager/index.html"
       - uses: actions/upload-artifact@v7
         with:
           name: mqtt_manager

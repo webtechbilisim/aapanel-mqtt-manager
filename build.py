@@ -58,12 +58,16 @@ def main():
         make_icon(icon)
     os.makedirs(DIST, exist_ok=True)
     out = os.path.join(DIST, 'mqtt_manager.zip')
+    files = []
+    for base, dirs, names in os.walk(SRC):
+        dirs[:] = sorted(d for d in dirs if d != '__pycache__')
+        for name in sorted(names):
+            if not name.endswith('.pyc'):
+                files.append(os.path.join(base, name))
     with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as z:
-        for name in sorted(os.listdir(SRC)):
-            path = os.path.join(SRC, name)
-            if not os.path.isfile(path) or name.endswith('.pyc'):
-                continue
-            arc = 'mqtt_manager/' + name
+        for path in files:
+            name = os.path.basename(path)
+            arc = 'mqtt_manager/' + os.path.relpath(path, SRC).replace(os.sep, '/')
             if name.endswith(TEXT_EXT):
                 with open(path, 'rb') as f:
                     data = f.read().replace(b'\r\n', b'\n')

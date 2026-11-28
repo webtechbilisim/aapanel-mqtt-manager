@@ -3,3 +3,4 @@
 *.html text eol=lf
 *.json text eol=lf
 *.png binary
+*.min.js -text -diff

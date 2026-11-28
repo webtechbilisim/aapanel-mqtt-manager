@@ -45,7 +45,7 @@ Free and open source (MIT). No device limits, no paid tier.
 
 ### Security defaults
 
-Anonymous access is off. Plain MQTT (1883) is bound to `127.0.0.1` unless you explicitly open it. WebSocket and the EMQX dashboard are local only. All device-supplied content is escaped in the UI, and topic / username validation prevents injection into the ACL file. With EMQX, authentication and ACL checks go to a token-protected HTTP endpoint on `127.0.0.1`.
+Anonymous access is off. Plain MQTT (1883) is bound to `127.0.0.1` unless you explicitly open it. WebSocket and the EMQX dashboard are local only. All device-supplied content is escaped in the UI, and topic / username validation prevents injection into the ACL file. With EMQX, authentication and ACL checks go to a token-protected HTTP endpoint on `127.0.0.1`. Every plugin method requires a panel login (no `_check` bypass), and the UI loads no code from external CDNs: MQTT.js and qrcodejs are bundled under `static/js` (MIT, see [THIRD_PARTY.md](mqtt_manager/static/js/THIRD_PARTY.md)).
 
 ## Installation
 
@@ -118,14 +118,13 @@ python build.py
 
 ## Known limitations / to verify on your panel version
 
-The plugin is unit tested but aaPanel's internal APIs change between versions. Please open an issue if one of these fails on your server:
+The plugin is unit tested but aaPanel's internal APIs change between versions. Items 1–4 are verified on aaPanel 8.0.8 (see [#8](https://github.com/webtechbilisim/aapanel-mqtt-manager/issues/8)). Please open an issue if one of these fails on your server:
 
 1. **Panel notification channels:** `public.init_msg` and the channel objects' `send_msg` / `push_data` signatures vary; check with "Send test alert".
 2. **Firewall:** `firewalls.firewalls().AddAcceptPort`; if it fails the UI asks you to open the port manually.
 3. **Nginx vhost:** the WSS block is inserted after `#SSL-END`, or after `server_name` if that marker is missing.
 4. **Panel database list:** the database created for rules is registered in the panel's Databases page on a best-effort basis.
 5. **EMQX:** tested against the documented EMQX 5 config format; settings in `emqx.conf` override dashboard changes. Permission changes apply within one minute (EMQX authorization cache).
-6. Direct (MQTT.js) viewer and QR codes load their libraries from unpkg / cdnjs; on offline servers use the "via panel" viewer and "Copy as JSON".
 
 ## Community
 

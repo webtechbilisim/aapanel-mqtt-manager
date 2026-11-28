@@ -4,6 +4,19 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## Unreleased
 
+## 0.2.4 (2026-11-28)
+
+### Changed
+- The UI no longer loads code from external CDNs: MQTT.js 5.10.1 and qrcodejs 1.0.0 are bundled under `static/js` and served by the panel (QR codes and the direct viewer now also work on servers without internet access). Licenses and hashes in `static/js/THIRD_PARTY.md`.
+- The plugin is published under the name **WebTech Bilişim** (`info.json` author, LICENSE copyright).
+- Checked against aaPanel's official plugin development guide (file structure, `info.json` fields, reserved POST parameter names, no unauthenticated `_check` access).
+
+### Fixed
+- `build.py` now packages subdirectories of the plugin (needed for `static/`).
+
+### CI
+- Checks that the package contains the plugin files and bundled libraries, and that the UI loads no scripts from a CDN.
+
 ## 0.2.3 (2026-11-28)
 
 ### Fixed
