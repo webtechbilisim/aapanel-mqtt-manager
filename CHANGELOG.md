@@ -4,7 +4,10 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## Unreleased
 
+## 0.2.1 (2026-11-28)
+
 ### Added
+- `selftest.py`: end-to-end check on a real server (auth, ACL, monitor, rules, TLS, WSS, MySQL, alert channels) that prints a Markdown table for compatibility reports. See [docs/testing.md](docs/testing.md).
 - Community files: contributing guide, code of conduct, security policy, issue and PR templates.
 - CI (tests on Python 3.7–3.13, shellcheck, zip build) and a release workflow that attaches the zip to tagged releases.
 

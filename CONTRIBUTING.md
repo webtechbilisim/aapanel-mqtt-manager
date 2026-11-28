@@ -26,6 +26,8 @@ python build.py                         # builds dist/mqtt_manager.zip
 
 The tests need no extra packages (paho-mqtt is stubbed when missing).
 
+On a test server, `mqtt_manager/selftest.py` checks a running installation end to end (auth, ACL, monitor, rules, TLS, WSS, MySQL). See [docs/testing.md](docs/testing.md).
+
 To try your changes on a real panel, build the zip and import it under **App Store → Import plugin**, or copy `mqtt_manager/` to `/www/server/panel/plugin/mqtt_manager/` and run `bash install.sh install`. A throwaway VPS with a fresh aaPanel is strongly recommended: the plugin edits Nginx and broker configuration.
 
 ### Code map
