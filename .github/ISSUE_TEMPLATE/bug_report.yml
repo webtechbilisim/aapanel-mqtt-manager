@@ -1,0 +1,92 @@
+name: Bug report
+description: Something does not work as expected
+labels: ["bug", "needs-triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! Please search [existing issues](https://github.com/webtechbilisim/aapanel-mqtt-manager/issues?q=is%3Aissue) first.
+        **Security problems:** do not report them here, use [private reporting](https://github.com/webtechbilisim/aapanel-mqtt-manager/security/advisories/new).
+        Remove passwords, tokens and server addresses from logs before pasting.
+  - type: input
+    id: plugin_version
+    attributes:
+      label: Plugin version
+      description: Shown on the Overview tab (e.g. 0.2.0)
+    validations:
+      required: true
+  - type: input
+    id: aapanel_version
+    attributes:
+      label: aaPanel version
+      placeholder: e.g. 7.0.12
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system
+      placeholder: e.g. Ubuntu 24.04
+    validations:
+      required: true
+  - type: dropdown
+    id: broker
+    attributes:
+      label: Broker
+      options:
+        - Mosquitto
+        - EMQX
+    validations:
+      required: true
+  - type: input
+    id: broker_version
+    attributes:
+      label: Broker version
+      placeholder: e.g. mosquitto 2.0.18 / EMQX 5.8.4
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      multiple: true
+      options:
+        - Installation / uninstall
+        - Devices / credentials / ACL
+        - TLS (mqtts://)
+        - WSS / Nginx
+        - Live topic viewer
+        - Rules (MySQL / webhook / republish / alert)
+        - Offline alerts / notification channels
+        - Broker switch (Mosquitto ↔ EMQX)
+        - UI
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: what_happened
+    attributes:
+      label: What happened?
+      description: Include the exact error message shown in the panel.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Go to ...
+        2. Click ...
+        3. See error
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: From the plugin's **Logs** tab (broker log and monitor log). Remove secrets.
+      render: text

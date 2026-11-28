@@ -1,5 +1,13 @@
 # Changelog
 
+All notable changes are listed here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
+## Unreleased
+
+### Added
+- Community files: contributing guide, code of conduct, security policy, issue and PR templates.
+- CI (tests on Python 3.7–3.13, shellcheck, zip build) and a release workflow that attaches the zip to tagged releases.
+
 ## 0.2.0 (2026-11-28)
 
 ### Added

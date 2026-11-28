@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Question / help with setup
+    url: https://github.com/webtechbilisim/aapanel-mqtt-manager/discussions/categories/q-a
+    about: Ask in Discussions → Q&A
+  - name: Idea or general discussion
+    url: https://github.com/webtechbilisim/aapanel-mqtt-manager/discussions
+    about: Share ideas, projects and device setups
+  - name: Security vulnerability
+    url: https://github.com/webtechbilisim/aapanel-mqtt-manager/security/advisories/new
+    about: Report security issues privately, never in a public issue

@@ -1,0 +1,82 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: test (Python ${{ matrix.python }})
+    runs-on: ubuntu-latest
+    # Official Python images: covers 3.7 (aaPanel's oldest bundled Python) up to current.
+    container: python:${{ matrix.python }}-slim
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.7", "3.8", "3.9", "3.10", "3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile
+        run: python -m compileall -q mqtt_manager tests build.py
+      - name: Unit tests
+        run: python -m unittest discover -s tests -v
+
+  lint:
+    name: lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: shellcheck
+        run: shellcheck -S warning mqtt_manager/*.sh
+      - name: JSON files are valid
+        run: python3 -m json.tool mqtt_manager/info.json > /dev/null
+      - name: Version in info.json matches mqtt_manager_main.py
+        run: |
+          a=$(python3 -c "import json;print(json.load(open('mqtt_manager/info.json'))['versions'])")
+          b=$(sed -n "s/^VERSION = '\(.*\)'/\1/p" mqtt_manager/mqtt_manager_main.py)
+          echo "info.json=$a main.py=$b"
+          test "$a" = "$b"
+
+  build:
+    name: build zip
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python build.py
+      - name: No CRLF in packaged text files
+        run: |
+          cd dist && python -c "
+          import zipfile, sys
+          z = zipfile.ZipFile('mqtt_manager.zip')
+          bad = [n for n in z.namelist() if n.endswith(('.sh', '.py')) and b'\r' in z.read(n)]
+          print('CRLF in:', bad) if bad else print('ok')
+          sys.exit(1 if bad else 0)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mqtt_manager
+          path: dist/mqtt_manager.zip
+
+  # Single required status check for branch protection.
+  ci-ok:
+    name: ci-ok
+    if: always()
+    needs: [test, lint, build]
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          echo "test=${{ needs.test.result }} lint=${{ needs.lint.result }} build=${{ needs.build.result }}"
+          test "${{ needs.test.result }}" = success
+          test "${{ needs.lint.result }}" = success
+          test "${{ needs.build.result }}" = success

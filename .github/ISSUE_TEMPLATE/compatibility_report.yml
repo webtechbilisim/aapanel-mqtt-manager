@@ -1,0 +1,74 @@
+name: Compatibility report
+description: Tell us whether the plugin works on your aaPanel / OS / broker
+title: "[Compat] aaPanel <version> / <OS> / <broker>"
+labels: ["aapanel-compat"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        These reports fill the **Tested environments** table in the README and help us catch breaking aaPanel changes.
+        Reports of "everything works" are just as valuable as failures. Thank you!
+  - type: input
+    id: plugin_version
+    attributes:
+      label: Plugin version
+      placeholder: e.g. 0.2.0
+    validations:
+      required: true
+  - type: input
+    id: aapanel_version
+    attributes:
+      label: aaPanel version
+      placeholder: e.g. 7.0.12
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system
+      placeholder: e.g. Ubuntu 24.04 / Debian 12 / AlmaLinux 9
+    validations:
+      required: true
+  - type: dropdown
+    id: broker
+    attributes:
+      label: Broker
+      options:
+        - Mosquitto
+        - EMQX
+        - Both
+    validations:
+      required: true
+  - type: input
+    id: broker_version
+    attributes:
+      label: Broker version
+      placeholder: e.g. mosquitto 2.0.18 / EMQX 5.8.4
+  - type: checkboxes
+    id: works
+    attributes:
+      label: What worked?
+      description: Tick everything you tried successfully.
+      options:
+        - label: Install / uninstall
+        - label: Add device and connect with the generated credentials
+        - label: mqtts:// with a panel certificate
+        - label: wss:// through Nginx
+        - label: Live topic viewer (via panel)
+        - label: Live topic viewer (direct / MQTT.js)
+        - label: Rule → MySQL (database created on panel MySQL)
+        - label: Rule → webhook
+        - label: Offline alert through a panel notification channel
+        - label: Offline alert through webhook or Telegram bot
+        - label: Panel firewall port opened automatically
+        - label: Switch to EMQX and back
+  - type: textarea
+    id: failed
+    attributes:
+      label: What did not work?
+      description: Anything that failed, with the error message. Leave empty if everything you tried worked.
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes
+      description: Hardware, RAM, cloud provider, anything unusual.

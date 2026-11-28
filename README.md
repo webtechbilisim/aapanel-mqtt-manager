@@ -1,5 +1,10 @@
 # aaPanel MQTT Manager
 
+[![CI](https://github.com/webtechbilisim/aapanel-mqtt-manager/actions/workflows/ci.yml/badge.svg)](https://github.com/webtechbilisim/aapanel-mqtt-manager/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/webtechbilisim/aapanel-mqtt-manager)](https://github.com/webtechbilisim/aapanel-mqtt-manager/releases/latest)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+[![Discussions](https://img.shields.io/github/discussions/webtechbilisim/aapanel-mqtt-manager)](https://github.com/webtechbilisim/aapanel-mqtt-manager/discussions)
+
 An aaPanel plugin that turns a panel server into an IoT backend. It runs an MQTT broker (Mosquitto or EMQX) and connects it to the parts aaPanel already manages: domains, SSL certificates, Nginx, MySQL and notification channels.
 
 Free and open source (MIT). No device limits, no paid tier.
@@ -42,6 +47,16 @@ Anonymous access is off. Plain MQTT (1883) is bound to `127.0.0.1` unless you ex
 Manual install: copy the `mqtt_manager/` folder to `/www/server/panel/plugin/mqtt_manager/` and run `bash install.sh install` there.
 
 Requirements: aaPanel 7+ with Nginx, Mosquitto 2.x (installed automatically on Debian/Ubuntu/RHEL family). EMQX needs at least 1-2 GB RAM. MySQL actions need MySQL 5.7+ / MariaDB 10.3+.
+
+## Tested environments
+
+aaPanel's internal APIs change between versions, so this table is filled from real-world reports. **Running the plugin? Please [send a compatibility report](https://github.com/webtechbilisim/aapanel-mqtt-manager/issues/new?template=compatibility_report.yml)**, even if everything works.
+
+| Plugin | aaPanel | OS | Broker | Result | Report |
+|---|---|---|---|---|---|
+| 0.2.0 | – | – | – | awaiting first reports | – |
+
+Legend: ✅ works · ⚠️ works with issues (see report) · ❌ broken
 
 ## Device convention
 
@@ -94,6 +109,17 @@ The plugin is unit tested but aaPanel's internal APIs change between versions. P
 4. **Panel database list:** the database created for rules is registered in the panel's Databases page on a best-effort basis.
 5. **EMQX:** tested against the documented EMQX 5 config format; settings in `emqx.conf` override dashboard changes. Permission changes apply within one minute (EMQX authorization cache).
 6. Direct (MQTT.js) viewer and QR codes load their libraries from unpkg / cdnjs; on offline servers use the "via panel" viewer and "Copy as JSON".
+
+## Community
+
+- **Questions and ideas:** [GitHub Discussions](https://github.com/webtechbilisim/aapanel-mqtt-manager/discussions)
+- **Bugs and compatibility reports:** [Issues](https://github.com/webtechbilisim/aapanel-mqtt-manager/issues/new/choose)
+- **Contributing:** see [CONTRIBUTING.md](CONTRIBUTING.md). Good places to start: [`good first issue`](https://github.com/webtechbilisim/aapanel-mqtt-manager/labels/good%20first%20issue), [`help wanted`](https://github.com/webtechbilisim/aapanel-mqtt-manager/labels/help%20wanted), and device guides under `docs/`.
+- **Security:** please report privately, see [SECURITY.md](SECURITY.md).
+
+Everyone participating is expected to follow the [Code of Conduct](CODE_OF_CONDUCT.md).
+
+Maintained by [WebTech Bilişim](https://webtechbilisim.com.tr). Need help with a field installation or a custom integration? Get in touch through our website.
 
 ## License
 
