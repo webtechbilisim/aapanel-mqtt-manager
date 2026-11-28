@@ -37,7 +37,7 @@ import notifier
 import rules as rules_mod
 import emqx
 
-VERSION = '0.2.1'
+VERSION = '0.2.2'
 
 
 # --------------------------------------------------------------------------
@@ -569,7 +569,8 @@ class mqtt_manager_main:
     # ======================================================================
     def _device_row(self, d):
         d = dict(d)
-        d.pop('pw_hash', None)
+        # hashes from 0.2.0/0.2.1 used a 16-byte salt that Mosquitto rejects
+        d['needs_password_reset'] = not core.hash_ok_for_mosquitto(d.pop('pw_hash', ''))
         d['topics'] = json.loads(d['topics'])
         return d
 

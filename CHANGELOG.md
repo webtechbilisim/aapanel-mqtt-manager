@@ -4,6 +4,13 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## Unreleased
 
+## 0.2.2 (2026-11-28)
+
+### Fixed
+- **Mosquitto rejected every password created by 0.2.0 and 0.2.1** ("Unable to decode password salt"): Mosquitto only accepts a 12-byte salt in `$7$` hashes, the plugin generated 16 bytes. The monitor service could not log in and new devices could not connect. Found by the first self-test on a real server (aaPanel 8.0.8, Ubuntu 24.04 arm64).
+  - The internal monitor / viewer accounts are repaired automatically on upgrade.
+  - Devices created with 0.2.0/0.2.1 on Mosquitto are marked **"Password reset required"** in the Devices tab: click **New password** and update the device. EMQX setups were not affected.
+
 ## 0.2.1 (2026-11-28)
 
 ### Added

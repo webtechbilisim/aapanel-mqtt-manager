@@ -52,6 +52,25 @@ class PasswordTests(unittest.TestCase):
         self.assertFalse(core.verify_password('secret', 'garbage'))
         self.assertTrue(core.verify_password('pw', core.hash_password('pw')))
 
+    def test_default_hash_loads_in_mosquitto(self):
+        # Mosquitto drops $7$ entries whose salt is not exactly 12 bytes
+        h = core.hash_password('pw')
+        self.assertEqual(len(base64.b64decode(h.split('$')[3])), 12)
+        self.assertTrue(core.hash_ok_for_mosquitto(h))
+        bad = core.hash_password('pw', salt=b'0123456789abcdef')   # 0.2.0/0.2.1 format
+        self.assertTrue(core.verify_password('pw', bad))
+        self.assertFalse(core.hash_ok_for_mosquitto(bad))
+        self.assertFalse(core.hash_ok_for_mosquitto(None))
+
+    def test_internal_credentials_repair_old_salt(self):
+        cfg = dict(core.DEFAULT_CONFIG, monitor_password='m', viewer_password='v', auth_token='t')
+        cfg['monitor_pw_hash'] = core.hash_password('m', salt=b'0123456789abcdef')
+        cfg['viewer_pw_hash'] = core.hash_password('v', salt=b'0123456789abcdef')
+        self.assertTrue(core.ensure_internal_credentials(cfg))
+        self.assertTrue(core.hash_ok_for_mosquitto(cfg['monitor_pw_hash']))
+        self.assertTrue(core.verify_password('m', cfg['monitor_pw_hash']))
+        self.assertTrue(core.hash_ok_for_mosquitto(cfg['viewer_pw_hash']))
+
     def test_random_password(self):
         p = core.random_password(24)
         self.assertEqual(len(p), 24)
