@@ -1,6 +1,8 @@
 # coding: utf-8
 """
 aaPanel plugin: MQTT Manager (Mosquitto / EMQX)
+Author: WebTech Bilişim (https://webtechbilisim.com.tr) · MIT License
+Source: https://github.com/webtechbilisim/aapanel-mqtt-manager
 
 The panel calls methods of `mqtt_manager_main` through
     POST /plugin?action=a&name=mqtt_manager&s=<method>
@@ -37,7 +39,7 @@ import notifier
 import rules as rules_mod
 import emqx
 
-VERSION = '0.2.3'
+VERSION = '0.2.4'
 
 
 # --------------------------------------------------------------------------

@@ -93,7 +93,7 @@
 
   var api = {
     get_overview: function () {
-      return { status: true, plugin_version: '0.2.3', broker: 'mosquitto', broker_running: true, monitor_running: true,
+      return { status: true, plugin_version: '0.2.4', broker: 'mosquitto', broker_running: true, monitor_running: true,
         version: 'mosquitto version 2.0.18', devices_total: devices.length, devices_online: 2, rules_active: rules.length,
         endpoints: ['mqtts://' + HOST + ':8883', 'wss://' + HOST + '/mqtt'], tls_enabled: true, ws_enabled: true, plain_public: false,
         stats: { sys: { 'clients/connected': '3', 'load/messages/received/1min': '7.8', uptime: '1209600 seconds' } }, events: events };
