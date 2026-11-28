@@ -1,5 +1,7 @@
 # aaPanel MQTT Manager
 
+![aaPanel MQTT Manager](docs/images/social-preview.png)
+
 [![CI](https://github.com/webtechbilisim/aapanel-mqtt-manager/actions/workflows/ci.yml/badge.svg)](https://github.com/webtechbilisim/aapanel-mqtt-manager/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/webtechbilisim/aapanel-mqtt-manager)](https://github.com/webtechbilisim/aapanel-mqtt-manager/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
@@ -17,6 +19,14 @@ Free and open source (MIT). No device limits, no paid tier.
 | Code a service that writes messages to a database | A rule stores matching topics in the panel's MySQL; tables and columns are created automatically |
 | Push data to a website on the same server | A rule sends an HTTP webhook (optionally HMAC-signed) to a local PHP or Node app |
 | Get notified when a device drops | "Device X has been offline for 10 minutes" through aaPanel's own channels (email, Telegram, ...), a webhook or a Telegram bot |
+
+## Screenshots
+
+| Devices | Rules |
+|---|---|
+| ![Devices](docs/images/ui/en/devices.png) | ![Rule editor](docs/images/ui/en/rule-mysql.png) |
+| **Live topics** | **TLS & WSS** |
+| ![Live topics](docs/images/ui/en/live-topics.png) | ![TLS and WSS](docs/images/ui/en/tls-wss.png) |
 
 ## Features
 
@@ -72,7 +82,7 @@ Legend: ✅ works · ⚠️ works with issues (see report) · ❌ broken
 - Last Will: `devices/<name>/status` = `offline` (retained); publish `online` after connecting
 - Every message under `devices/<name>/...` updates "last seen" (reliable, because the ACL only lets that device write there)
 
-A step-by-step ESP32 guide is in [docs/](docs/).
+Step-by-step ESP32 guide: [English](docs/esp32-setup-guide.md) · [Türkçe](docs/esp32-kurulum-rehberi.md).
 
 ## How it works
 

@@ -13,10 +13,12 @@
 .mqm .tip { background: #f4f9ff; border-left: 3px solid #20a53a; padding: 8px 10px; margin: 10px 0; line-height: 1.7; }
 .mqm .warn { background: #fff8e6; border-left-color: #f0ad4e; }
 .mqm code, .mqm pre { font-family: Consolas, Menlo, monospace; background: #f5f5f5; border-radius: 3px; }
-.mqm code { padding: 1px 4px; }
+.mqm code { padding: 1px 4px; color: #333; }
 .mqm pre { padding: 8px; white-space: pre-wrap; word-break: break-all; margin: 6px 0; }
 .mqm .row { margin-bottom: 10px; display: flex; align-items: center; }
-.mqm .row > label { width: 140px; text-align: right; padding-right: 10px; color: #666; flex: none; }
+.mqm .row { margin-left: 0; margin-right: 0; }
+.mqm .row > label:first-child { width: 140px; text-align: right; padding-right: 10px; color: #666; flex: none; }
+.mqm .row > label:not(:first-child) { font-weight: normal; margin: 0 0 0 4px; }
 .mqm .row input[type=text], .mqm .row input[type=number], .mqm .row input[type=password], .mqm .row select, .mqm .row textarea { width: 300px; }
 .mqm .topic-layout { display: flex; gap: 10px; height: 340px; }
 .mqm .tree { width: 40%; border: 1px solid #e6e6e6; overflow: auto; padding: 6px; }
@@ -33,12 +35,12 @@
 .mqm .logbox { height: 480px; background: #333; color: #ddd; padding: 8px; overflow: auto; font-family: Consolas, Menlo, monospace; white-space: pre-wrap; word-break: break-all; }
 .mqm .seg a { display: inline-block; padding: 3px 10px; border: 1px solid #ddd; cursor: pointer; margin-right: -1px; }
 .mqm .seg a.on { background: #20a53a; color: #fff; border-color: #20a53a; }
-.mqm .badge { display: inline-block; padding: 0 6px; border-radius: 3px; background: #eee; margin: 1px 3px 1px 0; font-size: 11px; }
+.mqm .badge { display: inline-block; padding: 1px 6px; border-radius: 3px; background: #eef1f3; color: #555; font-weight: normal; margin: 1px 3px 1px 0; font-size: 11px; }
 .mqm-rule { padding: 15px 20px; }
 .mqm-rule .act { border: 1px solid #e6e6e6; border-radius: 4px; padding: 10px; margin-bottom: 8px; background: #fcfcfc; }
 .mqm-rule .act .hd { font-weight: 600; margin-bottom: 8px; }
 .mqm-rule .act .hd a { float: right; font-weight: normal; }
-.mqm-rule .row > label { width: 120px; }
+.mqm-rule .row > label:first-child { width: 120px; }
 .mqm-rule textarea { font-family: Consolas, Menlo, monospace; }
 .mqm-cred table td { padding: 5px 8px; vertical-align: top; }
 .mqm-cred td:first-child { color: #888; width: 110px; text-align: right; }
@@ -55,7 +57,7 @@
       <p data-tab="database">Database</p>
       <p data-tab="secure">TLS &amp; WSS</p>
       <p data-tab="broker">Broker</p>
-      <p data-tab="alerts">Alerts &amp; settings</p>
+      <p data-tab="alerts">Settings</p>
       <p data-tab="logs">Logs</p>
     </div>
     <div class="bt-w-con mqm-con" id="mqm-con"></div>
@@ -82,10 +84,11 @@ var mqm = {
   },
   call: function (fn, args, cb, loading) {
     var idx = loading ? layer.msg(loading, { icon: 16, time: 0, shade: 0.3 }) : null;
+    var tab = mqm.tab;   // a late response must not overwrite a tab the user has left
     $.ajax({
       type: 'POST', url: '/plugin?action=a&name=' + mqm.plugin + '&s=' + fn,
       data: args || {}, dataType: 'json', timeout: 180000,
-      success: function (res) { if (idx !== null) layer.close(idx); cb && cb(res); },
+      success: function (res) { if (idx !== null) layer.close(idx); if (tab === mqm.tab && cb) cb(res); },
       error: function (xhr) { if (idx !== null) layer.close(idx); layer.msg('Request failed: ' + (xhr.statusText || 'error'), { icon: 2 }); }
     });
   },
@@ -248,7 +251,7 @@ var mqm = {
     var cfgJson = JSON.stringify({ host: c.host, port: c.port, tls: c.tls, client_id: c.client_id, username: c.username, password: c.password, base_topic: c.base_topic, ws_url: c.ws_url || undefined });
     var cli = c.port ? 'mosquitto_pub -h ' + c.host + ' -p ' + c.port + (c.tls ? ' --capath /etc/ssl/certs' : '') +
       " -i '" + c.client_id + "' -u '" + c.username + "' -P '" + c.password + "' -t '" + c.status_topic + "' -m online -r" : '';
-    var h = '<div class="mqm-cred" style="padding:15px 20px"><div style="display:flex;gap:15px">' +
+    var h = '<div class="mqm mqm-cred" style="padding:15px 20px"><div style="display:flex;gap:15px">' +
       '<table>' + rows.map(function (r) { return '<tr><td>' + r[0] + '</td><td>' + (r[2] ? r[1] : '<code>' + mqm.esc(r[1]) + '</code>') + '</td></tr>'; }).join('') + '</table>' +
       '<div id="mqm-qr" style="width:170px;height:170px;flex:none"></div></div>' +
       (c.warning ? '<div class="tip warn" style="margin-top:10px">' + mqm.esc(c.warning) + '</div>' : '') +
@@ -339,7 +342,7 @@ var mqm = {
     var prefix = mqm.topicPrefix;
     mqm.call('get_messages', { after: mqm.lastMsgId, prefix: prefix }, function (r) {
       if (prefix !== mqm.topicPrefix) return;
-      $('#mqm-vstatus').text(r.capture ? '' : 'Message capture is off (Alerts & settings).');
+      $('#mqm-vstatus').text(r.capture ? '' : 'Message capture is off (Settings tab).');
       if (!r.data.length) return;
       mqm.lastMsgId = Math.max(mqm.lastMsgId, r.data[0].id);
       mqm.addMsgs(r.data.map(mqm.msgHtml).join(''));
@@ -464,7 +467,7 @@ var mqm = {
       '<label style="font-weight:normal;margin-left:10px"><input type="checkbox" data-f="retain"' + (a.retain ? ' checked' : '') + '> retain</label></div>';
     else if (a.type === 'alert') body =
       '<div class="row"><label>Message</label><input type="text" class="bt-input-text" data-f="message" value="' + e(a.message || '{device}: temperature {json.temperature}°C') + '"></div>' +
-      '<div class="row"><label>Cooldown (s)</label><input type="number" class="bt-input-text" data-f="cooldown" value="' + (a.cooldown === undefined ? 300 : a.cooldown) + '" style="width:100px"> <span class="muted" style="margin-left:6px">uses the channels under Alerts &amp; settings</span></div>';
+      '<div class="row"><label>Cooldown (s)</label><input type="number" class="bt-input-text" data-f="cooldown" value="' + (a.cooldown === undefined ? 300 : a.cooldown) + '" style="width:100px"> <span class="muted" style="margin-left:6px">uses the channels under Settings</span></div>';
     var titles = { mysql: 'Save to MySQL', webhook: 'HTTP webhook', republish: 'Republish', alert: 'Send alert' };
     return '<div class="act" data-type="' + a.type + '"><div class="hd">' + titles[a.type] + '<a class="btlink mqm-act-del">remove</a></div>' + body + '</div>';
   },
@@ -589,7 +592,7 @@ var mqm = {
         '<div class="row"><label></label><button class="btn btn-success btn-sm" onclick="mqm.setWss(1)">' + (s.ws_enabled ? 'Update' : 'Enable wss://') + '</button>' +
         (s.ws_enabled ? ' <button class="btn btn-default btn-sm" style="margin-left:6px" onclick="mqm.setWss(0)">Disable</button>' : '') + '</div>' +
         '<h3>Plain MQTT (port ' + s.plain_port + ')</h3>' +
-        '<div class="row"><label>Public access</label><span>' + (s.plain_public ? '<span class="bad">Open to the internet</span>' : '<span class="ok">Local only (127.0.0.1)</span>') + ' · change under Alerts &amp; settings</span></div>';
+        '<div class="row"><label>Public access</label><span>' + (s.plain_public ? '<span class="bad">Open to the internet</span>' : '<span class="ok">Local only (127.0.0.1)</span>') + ' · change under Settings</span></div>';
       mqm.con(h);
     });
   },
@@ -684,6 +687,7 @@ var mqm = {
 
   // ---------------------------------------------------------------- init
   open: function (tab) {
+    mqm.tab = tab;
     mqm.stopTimer();
     mqm.closeDirect();
     $('.mqm .bt-w-menu p').removeClass('bgw').filter('[data-tab="' + tab + '"]').addClass('bgw');

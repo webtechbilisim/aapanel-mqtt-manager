@@ -1,5 +1,7 @@
 # ESP32 ile Sıcaklık Sensörünü aaPanel Sunucunuza Bağlayın: Adım Adım MQTT Rehberi
 
+> 🇬🇧 English version: [esp32-setup-guide.md](esp32-setup-guide.md)
+
 Bir ESP32, 10 liralık bir DHT22 sensörü ve zaten elinizde olan aaPanel sunucusuyla; verileri şifreli bağlantıyla toplayan, veritabanına kaydeden, sıcaklık yükselince Telegram'dan haber veren ve web sitenizde canlı gösteren bir IoT sistemi kuracağız.
 
 Normalde bunun için broker kurmak, TLS sertifikası ayarlamak, kullanıcı ve ACL dosyası yazmak, mesajları veritabanına aktaran bir servis kodlamak gerekir. Bu rehberde hepsini ücretsiz ve açık kaynak **[aaPanel MQTT Manager](https://github.com/webtechbilisim/aapanel-mqtt-manager)** eklentisiyle panelden yapacağız.
@@ -42,6 +44,8 @@ Süre: yaklaşık 45 dakika.
 
 Eklentiyi açtığınızda **Overview** sekmesinde "Broker: Running" ve "Monitor service: Running" görmelisiniz.
 
+![MQTT Manager genel bakış ekranı](images/ui/tr/overview.png)
+
 > Güvenli varsayılanlar: anonim bağlantı kapalıdır, şifresiz 1883 portu yalnızca sunucunun içinden erişilebilir. Dışarıya yalnızca sizin açtığınız şifreli portlar açılır.
 
 ---
@@ -53,6 +57,8 @@ Eklentiyi açtığınızda **Overview** sekmesinde "Broker: Running" ve "Monitor
 3. **Enable mqtts://** butonuna tıklayın.
 
 Eklenti sitenizin Let's Encrypt sertifikasını broker'a bağlar. Panel sertifikayı yenilediğinde broker da yeni sertifikayı otomatik alır.
+
+![TLS & WSS sekmesi](images/ui/tr/tls-wss.png)
 
 Ardından bulut sağlayıcınızın panelinde (Hetzner, DigitalOcean, AWS vb.) **TCP 8883** portuna izin verin. aaPanel'in kendi güvenlik duvarında port otomatik açılmaya çalışılır, açılamazsa eklenti sizi uyarır.
 
@@ -67,7 +73,11 @@ Aynı sekmede **wss://** için de siteyi seçip etkinleştirebilirsiniz. Bu rehb
 3. Allowed topics boş kalsın. Varsayılan izin `readwrite devices/esp32-salon/#` olur; cihaz yalnızca kendi alanına yazabilir.
 4. **Create**
 
+![Cihaz ekleme penceresi](images/ui/tr/device-add.png)
+
 Açılan pencerede sunucu adresi, port, kullanıcı adı ve **şifre** görünür. Şifre yalnızca bir kez gösterilir (sunucuda sadece hash'i saklanır), şimdi kopyalayın. "Copy as JSON" butonu tüm bilgileri tek seferde kopyalar.
+
+![Cihaz kimlik bilgileri ve QR kod](images/ui/tr/device-creds.png)
 
 Kullanacağımız topic'ler:
 
@@ -245,8 +255,12 @@ Gönderildi: {"temperature":24.6,"humidity":51.2,"rssi":-61,"uptime":2}
 ## 8. Panelden canlı izleyin
 
 - **Devices** sekmesinde `esp32-salon` yeşil "online" olarak görünür; son görülme zamanı ve IP adresi de yazar.
+
+![Cihaz listesi](images/ui/tr/devices.png)
 - **Live topics** sekmesinde topic ağacı `devices → esp32-salon → telemetry` olarak oluşur ve mesajlar canlı akar.
 - Alttaki yayın kutusuna topic olarak `devices/esp32-salon/cmd`, payload olarak `led_on` yazıp **Publish** butonuna basın. ESP32'nin LED'i yanar.
+
+![Canlı topic izleyici](images/ui/tr/live-topics.png)
 
 ---
 
@@ -254,6 +268,8 @@ Gönderildi: {"temperature":24.6,"humidity":51.2,"rssi":-61,"uptime":2}
 
 1. Panelde MySQL kurulu değilse App Store'dan kurun.
 2. MQTT Manager → **Database** → **Create on panel MySQL**. Eklenti `mqtt_data` adında bir veritabanı ve kullanıcı oluşturur.
+
+![Database sekmesi](images/ui/tr/database.png)
 3. **Rules** → **Add rule**:
    - Name: `Telemetri kaydı`
    - Topic filter: `devices/+/telemetry` (`+` sayesinde ileride eklediğiniz tüm cihazlar da kaydedilir)
@@ -263,6 +279,8 @@ Gönderildi: {"temperature":24.6,"humidity":51.2,"rssi":-61,"uptime":2}
      humidity humidity number
      ```
 4. Kaydetmeden önce alttaki **Test** bölümünde örnek bir mesajla kuralı deneyebilirsiniz.
+
+![MySQL kaydı kuralı](images/ui/tr/rule-mysql.png)
 
 Tablo ve sütunlar ilk mesajda otomatik oluşur. phpMyAdmin'de verileri doğrudan sorgulayabilirsiniz:
 
@@ -278,7 +296,9 @@ LIMIT 20;
 
 ## 10. Sıcaklık ve çevrimdışı uyarıları
 
-**Bildirim kanalı:** **Alerts & settings** sekmesinde aaPanel'in kendi bildirim kanallarından birini (e-posta, Telegram vb.) işaretleyin ya da doğrudan bir Telegram bot token'ı ve chat ID girin. **Send test alert** ile deneyin.
+**Bildirim kanalı:** **Settings** sekmesinde aaPanel'in kendi bildirim kanallarından birini (e-posta, Telegram vb.) işaretleyin ya da doğrudan bir Telegram bot token'ı ve chat ID girin. **Send test alert** ile deneyin.
+
+![Settings sekmesi: bildirim kanalları](images/ui/tr/alerts.png)
 
 **Çevrimdışı uyarısı:** Aynı sekmede "Offline alert after" süresi varsayılan olarak 10 dakikadır. ESP32'nin fişini çekin; 10 dakika sonra "esp32-salon is offline" bildirimi gelir, geri takınca "back online" bildirimi gelir. Bunun için ek kod gerekmez; koddaki Last Will mesajı ve broker'ın bağlantı olayları yeterlidir.
 
@@ -287,6 +307,8 @@ LIMIT 20;
 - Topic filter: `devices/+/telemetry`
 - Conditions: `temperature > 30`
 - Action → **Alert**: Message `{device}: sıcaklık {json.temperature}°C`, Cooldown `900` (en fazla 15 dakikada bir bildirim)
+
+![Sıcaklık uyarısı kuralı ve test sonucu](images/ui/tr/rule-alert.png)
 
 ---
 
@@ -365,6 +387,8 @@ http_response_code(204);
 
 `https://iot.ornek.com/salon.html` adresini açın; değerler her ölçümde güncellenir.
 
+![Kurallar listesi](images/ui/tr/rules.png)
+
 > Daha gelişmiş bir arayüz için: geçmiş grafikleri `sensor_data` tablosundan PHP ile okuyabilir, gerçek zamanlı güncelleme için de 3. adımda etkinleştirdiğiniz `wss://iot.ornek.com/mqtt` adresine MQTT.js ile bağlanabilirsiniz. Tarayıcıda kullanacağınız hesabı yalnızca `read` izniyle oluşturun.
 
 ---
@@ -404,7 +428,7 @@ while True:
 | Bağlanıyor ama mesaj görünmüyor | Topic cihazın izinli alanında mı (`devices/esp32-salon/...`)? İzin dışı topic'lere yazılan mesajlar broker tarafından sessizce reddedilir. |
 | `DHT22 okunamadı` | DATA kablosu ve pull-up direnci. Bazı modüller 5V ister; modülünüzün etiketine bakın. |
 | MySQL'e yazılmıyor | Rules sekmesindeki "Last error" sütununa bakın. Database sekmesinde **test** ile bağlantıyı kontrol edin. |
-| Bildirim gelmiyor | Alerts & settings → **Send test alert**. Panel kanalı ayarlı değilse doğrudan Telegram bot alanlarını kullanın. |
+| Bildirim gelmiyor | Settings → **Send test alert**. Panel kanalı ayarlı değilse doğrudan Telegram bot alanlarını kullanın. |
 
 Panelin **Logs** sekmesinde broker ve izleme servisi logları da bulunur.
 

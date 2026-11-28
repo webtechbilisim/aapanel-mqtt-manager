@@ -6,7 +6,8 @@ When you are done, please [open a compatibility report](https://github.com/webte
 
 ## 1. Prepare
 
-- A VPS with aaPanel 7+ (Ubuntu 22.04/24.04, Debian 12 or AlmaLinux/Rocky 9), 1 GB RAM (2 GB if you also test EMQX)
+- A VPS with aaPanel 7 or 8 (Ubuntu 22.04/24.04, Debian 12 or AlmaLinux/Rocky 9; x86_64 or arm64), 1 GB RAM (2 GB if you also test EMQX)
+- Plugin 0.2.2 or newer (0.2.0 and 0.2.1 are broken on Mosquitto, see the CHANGELOG)
 - Nginx and MySQL installed from the App Store
 - A site with a Let's Encrypt certificate, e.g. `iot.example.com`
 - TCP 8883 allowed in your cloud firewall
@@ -21,7 +22,7 @@ In the plugin:
 
 1. **TLS & WSS** → enable `mqtts://` with your site's certificate, then enable `wss://` on the same site.
 2. **Database** → **Create on panel MySQL**.
-3. **Alerts & settings** → tick a panel notification channel (or fill in a Telegram bot), **Send test alert**.
+3. **Settings** tab (called *Alerts & settings* before 0.2.3) → tick a panel notification channel (or fill in a Telegram bot), **Send test alert**.
 
 ## 4. Run the self-test
 
@@ -52,7 +53,7 @@ Everything it created is removed at the end (`--keep` leaves it in place for deb
 
 The self-test runs on the server itself. These need a real client or the panel UI:
 
-- [ ] **External device:** add a device and connect from another machine or an ESP32 (see the [ESP32 guide](esp32-kurulum-rehberi.md)):
+- [ ] **External device:** add a device and connect from another machine or an ESP32 (see the [ESP32 guide](esp32-setup-guide.md), Turkish: [esp32-kurulum-rehberi.md](esp32-kurulum-rehberi.md)):
   ```bash
   mosquitto_pub -h iot.example.com -p 8883 --capath /etc/ssl/certs -i DEVICE -u DEVICE -P 'PASSWORD' -t devices/DEVICE/test -m hello
   ```

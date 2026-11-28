@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Cover</title>
+<!-- Source of docs/images/social-preview.png (1280x640). Render: python tools/cover/render.py -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;800&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 1280px; height: 640px; overflow: hidden; }
+  body {
+    font-family: Inter, "Segoe UI", sans-serif; color: #e8f3ec;
+    background:
+      radial-gradient(900px 500px at 85% 20%, rgba(32,165,58,.28), transparent 60%),
+      radial-gradient(700px 420px at 0% 100%, rgba(32,165,58,.16), transparent 60%),
+      #0c1611;
+    position: relative;
+  }
+  /* faint grid */
+  body::before {
+    content: ""; position: absolute; inset: 0;
+    background-image: linear-gradient(rgba(255,255,255,.035) 1px, transparent 1px),
+                      linear-gradient(90deg, rgba(255,255,255,.035) 1px, transparent 1px);
+    background-size: 40px 40px;
+  }
+  .left { position: absolute; left: 72px; top: 70px; width: 600px; }
+  .brand { display: flex; align-items: center; gap: 16px; margin-bottom: 30px; }
+  .brand svg { flex: none; }
+  .brand .tag { font: 500 16px "JetBrains Mono", monospace; color: #7fd497; letter-spacing: .02em; }
+  h1 { font-size: 66px; font-weight: 800; line-height: 1.02; letter-spacing: -0.03em; color: #fff; }
+  h1 span { color: #34c759; }
+  .sub { margin-top: 22px; font-size: 25px; line-height: 1.4; color: #b9cfc0; font-weight: 400; }
+  .chips { margin-top: 34px; display: flex; flex-wrap: wrap; gap: 10px; width: 560px; }
+  .chip { font-size: 16px; font-weight: 500; padding: 8px 14px; border-radius: 999px;
+          background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.12); color: #dcebe1; }
+  .chip b { color: #7fd497; font-weight: 600; }
+  .foot { position: absolute; left: 72px; bottom: 50px; font-size: 17px; color: #8aa594; display: flex; gap: 18px; align-items: center; }
+  .foot .dot { width: 4px; height: 4px; background: #4b6655; border-radius: 50%; }
+  .foot .repo { font-family: "JetBrains Mono", monospace; color: #b9cfc0; }
+
+  /* product shot */
+  .shot { position: absolute; right: -70px; top: 92px; width: 640px; border-radius: 12px; overflow: hidden;
+          box-shadow: 0 30px 80px rgba(0,0,0,.55), 0 0 0 1px rgba(255,255,255,.08);
+          transform: perspective(1400px) rotateY(-12deg) rotateX(3deg); transform-origin: left center; }
+  .shot img { display: block; width: 100%; }
+  .bubble { position: absolute; font: 500 14px "JetBrains Mono", monospace; color: #e8f3ec;
+            background: rgba(12,22,17,.92); border: 1px solid rgba(52,199,89,.45); border-radius: 10px;
+            padding: 9px 13px; box-shadow: 0 10px 30px rgba(0,0,0,.4); white-space: nowrap; }
+  .bubble i { font-style: normal; color: #7fd497; }
+  .b1 { right: 380px; top: 470px; }
+  .b2 { right: 60px; top: 520px; }
+</style>
+</head>
+<body>
+  <div class="left">
+    <div class="brand">
+      <svg width="54" height="54" viewBox="0 0 64 64" aria-hidden="true">
+        <rect width="64" height="64" rx="14" fill="#20a53a"/>
+        <g stroke="#fff" stroke-width="3.2" fill="none" stroke-linecap="round">
+          <line x1="20" y1="22" x2="44" y2="22"/><line x1="44" y1="22" x2="32" y2="44"/><line x1="32" y1="44" x2="20" y2="22"/>
+        </g>
+        <g fill="#fff"><circle cx="20" cy="22" r="5.5"/><circle cx="44" cy="22" r="5.5"/><circle cx="32" cy="44" r="5.5"/></g>
+      </svg>
+      <div class="tag">aaPanel plugin · Mosquitto / EMQX</div>
+    </div>
+    <h1>aaPanel<br><span>MQTT Manager</span></h1>
+    <p class="sub">Turn your aaPanel server into an IoT backend: broker, devices, TLS and rules in a few clicks.</p>
+    <div class="chips">
+      <div class="chip"><b>mqtts://</b> with panel SSL</div>
+      <div class="chip"><b>wss://</b> via Nginx</div>
+      <div class="chip">Device ACLs + QR</div>
+      <div class="chip">Rules → <b>MySQL</b> · Webhooks</div>
+      <div class="chip">Offline alerts</div>
+    </div>
+  </div>
+
+  <div class="shot"><img src="../../docs/images/ui/en/devices.png" alt=""></div>
+  <div class="bubble b1"><i>devices/esp32-livingroom/telemetry</i><br>{"temperature":24.6,"humidity":51.2}</div>
+  <div class="bubble b2">✓ esp32-livingroom <i>online</i></div>
+
+  <div class="foot">
+    <span>Free &amp; open source (MIT)</span><span class="dot"></span>
+    <span class="repo">github.com/webtechbilisim/aapanel-mqtt-manager</span>
+  </div>
+</body>
+</html>
