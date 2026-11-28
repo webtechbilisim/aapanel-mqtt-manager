@@ -2,7 +2,7 @@
   "title": "MQTT Manager",
   "name": "mqtt_manager",
   "ps": "MQTT broker (Mosquitto or EMQX) with device credentials and ACLs, live topic viewer, rule engine (MySQL, webhooks, alerts), mqtts:// with panel SSL, wss:// via Nginx and offline alerts.",
-  "versions": "0.2.0",
+  "versions": "0.2.1",
   "checks": "/www/server/panel/plugin/mqtt_manager",
   "author": "Webtech",
   "home": "https://github.com/webtechbilisim/aapanel-mqtt-manager",

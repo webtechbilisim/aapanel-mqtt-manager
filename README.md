@@ -52,9 +52,15 @@ Requirements: aaPanel 7+ with Nginx, Mosquitto 2.x (installed automatically on D
 
 aaPanel's internal APIs change between versions, so this table is filled from real-world reports. **Running the plugin? Please [send a compatibility report](https://github.com/webtechbilisim/aapanel-mqtt-manager/issues/new?template=compatibility_report.yml)**, even if everything works.
 
+The built-in self-test checks the whole setup in about a minute and prints a table ready to paste into the report (details in [docs/testing.md](docs/testing.md)):
+
+```bash
+/www/server/panel/pyenv/bin/python /www/server/panel/plugin/mqtt_manager/selftest.py
+```
+
 | Plugin | aaPanel | OS | Broker | Result | Report |
 |---|---|---|---|---|---|
-| 0.2.0 | – | – | – | awaiting first reports | – |
+| 0.2.x | – | – | – | awaiting first reports | – |
 
 Legend: ✅ works · ⚠️ works with issues (see report) · ❌ broken
 
