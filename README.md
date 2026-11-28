@@ -60,7 +60,8 @@ The built-in self-test checks the whole setup in about a minute and prints a tab
 
 | Plugin | aaPanel | OS | Broker | Result | Report |
 |---|---|---|---|---|---|
-| 0.2.x | – | – | – | awaiting first reports | – |
+| 0.2.2 | 8.0.8 | Ubuntu 24.04 (arm64) | Mosquitto 2.0.18 | ✅ (wss, MySQL, alerts, EMQX not tested) | [#8](https://github.com/webtechbilisim/aapanel-mqtt-manager/issues/8) |
+| 0.2.0–0.2.1 | any | any | Mosquitto | ❌ passwords rejected, fixed in 0.2.2 | [#7](https://github.com/webtechbilisim/aapanel-mqtt-manager/pull/7) |
 
 Legend: ✅ works · ⚠️ works with issues (see report) · ❌ broken
 
