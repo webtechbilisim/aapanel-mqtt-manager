@@ -30,6 +30,17 @@ On a test server, `mqtt_manager/selftest.py` checks a running installation end t
 
 To try your changes on a real panel, build the zip and import it under **App Store → Import plugin**, or copy `mqtt_manager/` to `/www/server/panel/plugin/mqtt_manager/` and run `bash install.sh install`. A throwaway VPS with a fresh aaPanel is strongly recommended: the plugin edits Nginx and broker configuration.
 
+### Previewing the UI without aaPanel
+
+`tools/ui-preview/` runs `mqtt_manager/index.html` in a browser with a mocked API and demo data:
+
+```bash
+python -m http.server 8000
+# open http://localhost:8000/tools/ui-preview/?tab=devices   (add &lang=en for English demo data)
+```
+
+After UI changes, regenerate the screenshots used in the docs with `python tools/ui-preview/screenshots.py` (needs Chrome or Edge). The GitHub cover image comes from `tools/cover/cover.html` (`python tools/cover/render.py`).
+
 ### Code map
 
 | File | Responsibility | Imports aaPanel? |

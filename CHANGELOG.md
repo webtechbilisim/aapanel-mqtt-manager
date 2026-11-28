@@ -4,6 +4,21 @@ All notable changes are listed here. The format follows [Keep a Changelog](https
 
 ## Unreleased
 
+## 0.2.3 (2026-11-28)
+
+### Fixed
+- UI: a slow response could overwrite the tab the user had just switched to.
+- UI: the device credentials window had no styling for its warnings and cut off the test command.
+- UI: conflicts with the panel's Bootstrap styles (unreadable rule action badges, checkbox labels wrapping, pink code text).
+
+### Changed
+- The "Alerts & settings" tab is now called **Settings** (the long label wrapped in the narrow menu).
+
+### Added
+- English ESP32 guide, and screenshots in both guides and the README.
+- `tools/ui-preview/`: preview the UI without aaPanel (mocked API, demo data in English and Turkish) and regenerate the doc screenshots.
+- GitHub social preview image (`tools/cover/`).
+
 ## 0.2.2 (2026-11-28)
 
 ### Fixed

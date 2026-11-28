@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>MQTT Manager UI preview</title>
+  <!-- Development preview of mqtt_manager/index.html outside aaPanel, with a mocked API.
+       Serve the repository root and open /tools/ui-preview/?tab=devices
+       (python -m http.server, then http://localhost:8000/tools/ui-preview/). -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/twitter-bootstrap/3.4.1/css/bootstrap.min.css">
+  <link rel="stylesheet" href="panel.css">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jquery/3.7.1/jquery.min.js"></script>
+  <script src="layer-shim.js"></script>
+  <script src="mock-api.js"></script>
+</head>
+<body>
+  <div class="layui-layer layui-layer-page" id="plugin-window">
+    <div class="layui-layer-title">MQTT Manager <span class="layer-close">×</span></div>
+    <div class="layui-layer-content" id="plugin-body"></div>
+  </div>
+  <script>
+    // Load the real plugin UI fragment and run its inline script, like aaPanel does.
+    (function () {
+      var params = new URLSearchParams(location.search);
+      $.get('../../mqtt_manager/index.html', function (html) {
+        $('#plugin-body').html(html);   // jQuery executes the inline <script>
+        $('.layui-layer-page').css({ width: '' });
+        var tab = params.get('tab');
+        if (tab && tab !== 'overview') mqm.open(tab);
+        var modal = params.get('modal');
+        if (modal) setTimeout(function () { window.PREVIEW_MODALS[modal](); }, 400);
+      }, 'text');
+    })();
+  </script>
+</body>
+</html>
